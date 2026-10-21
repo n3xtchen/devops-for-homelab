@@ -1,0 +1,2 @@
+mac/brew-deps-audit/run/*
+!mac/brew-deps-audit/run/.gitkeep
