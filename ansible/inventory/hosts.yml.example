@@ -1,0 +1,13 @@
+# Copy to hosts.yml and fill in your real hosts.
+# hosts.yml is ignored by git.
+all:
+  vars:
+    ansible_user: n3xtchen
+  children:
+    ubuntu_servers:
+      hosts:
+        lab-01:
+          ansible_host: 10.0.0.57
+        # lab-02:
+        #   ansible_host: 10.0.0.58
+        #   apt_mirror_host: mirrors.aliyun.com

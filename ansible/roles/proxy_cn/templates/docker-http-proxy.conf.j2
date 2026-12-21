@@ -1,0 +1,5 @@
+# Managed by Ansible (role: proxy_cn)
+[Service]
+Environment="HTTP_PROXY={{ proxy_cn_http_url }}"
+Environment="HTTPS_PROXY={{ proxy_cn_http_url }}"
+Environment="NO_PROXY={{ proxy_cn_no_proxy }}"

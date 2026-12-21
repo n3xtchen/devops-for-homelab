@@ -1,0 +1,204 @@
+---
+- name: Skip proxy_cn when disabled
+  ansible.builtin.debug:
+    msg: "proxy_cn_enabled is false; skipping proxy_cn role."
+  when: not (proxy_cn_enabled | bool)
+
+- name: Apply or remove proxy_cn configuration
+  when: proxy_cn_enabled | bool
+  block:
+    - name: Validate proxy_cn_state
+      ansible.builtin.assert:
+        that:
+          - proxy_cn_state in ['present', 'absent']
+        fail_msg: "proxy_cn_state must be 'present' or 'absent' (got: {{ proxy_cn_state }})."
+
+    - name: Validate proxy URLs when proxy_cn_state is present
+      ansible.builtin.assert:
+        that:
+          - proxy_cn_http_url | length > 0
+          - proxy_cn_http_url is match('^https?://[A-Za-z0-9._:\\[\\]-]+:[0-9]{1,5}(/[A-Za-z0-9._/-]*)?$')
+          - proxy_cn_socks_url | length == 0 or proxy_cn_socks_url is match('^socks5h?://[A-Za-z0-9._:\\[\\]-]+:[0-9]{1,5}/?$')
+          - proxy_cn_no_proxy is match('^[A-Za-z0-9.,:/_\\*-]*$')
+        fail_msg: >-
+          Invalid proxy_cn settings: http_url='{{ proxy_cn_http_url }}',
+          socks_url='{{ proxy_cn_socks_url }}'.
+      when: proxy_cn_state == 'present'
+
+    - name: Validate APT proxy domains
+      ansible.builtin.assert:
+        that:
+          - item is match('^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$')
+        fail_msg: "Invalid domain in proxy_cn_apt_domains: '{{ item }}'."
+      loop: "{{ proxy_cn_apt_domains }}"
+      when: proxy_cn_state == 'present'
+
+    - name: Warn when proxy URL is not loopback
+      ansible.builtin.debug:
+        msg: >-
+          SECURITY NOTICE: proxy_cn_http_url ({{ proxy_cn_http_url }}) does not point to a loopback address.
+          Ensure the proxy port is restricted to trusted LAN access and never exposed to the public internet.
+      when:
+        - proxy_cn_state == 'present'
+        - proxy_cn_http_url is not match('^https?://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?(/.*)?$')
+
+    - name: Gather service facts for Docker detection
+      ansible.builtin.service_facts:
+
+    - name: Resolve target user passwd entry for Git and SSH config
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ proxy_cn_target_user }}"
+      when: proxy_cn_target_user | length > 0
+
+    - name: Compute proxy_cn target user home directory
+      ansible.builtin.set_fact:
+        proxy_cn_target_home: "{{ ansible_facts.getent_passwd[proxy_cn_target_user][4] }}"
+      when:
+        - proxy_cn_target_user | length > 0
+        - proxy_cn_target_user in ansible_facts.getent_passwd
+
+    # --- Present state ---
+    - name: Install shell proxy helper functions (/etc/profile.d/99-proxy-helpers.sh)
+      ansible.builtin.template:
+        src: 99-proxy-helpers.sh.j2
+        dest: /etc/profile.d/99-proxy-helpers.sh
+        owner: root
+        group: root
+        mode: "0644"
+      when: proxy_cn_state == 'present'
+
+    - name: Ensure Docker systemd drop-in directory exists
+      ansible.builtin.file:
+        path: /etc/systemd/system/docker.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when:
+        - proxy_cn_state == 'present'
+        - proxy_cn_configure_docker | bool
+        - "'docker.service' in ansible_facts.services"
+
+    - name: Configure Docker daemon proxy (host pull/build only)
+      ansible.builtin.template:
+        src: docker-http-proxy.conf.j2
+        dest: /etc/systemd/system/docker.service.d/http-proxy.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - proxy_cn_state == 'present'
+        - proxy_cn_configure_docker | bool
+        - "'docker.service' in ansible_facts.services"
+      notify: Restart docker for proxy_cn
+
+    - name: Configure APT domain-scoped proxy
+      ansible.builtin.template:
+        src: 95-proxy-domains.j2
+        dest: /etc/apt/apt.conf.d/95-proxy-domains
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - proxy_cn_state == 'present'
+        - proxy_cn_apt_domains | length > 0
+
+    - name: Configure Git HTTP proxy for github.com
+      community.general.git_config:
+        name: http.https://github.com.proxy
+        scope: global
+        value: "{{ proxy_cn_http_url }}"
+      become: true
+      become_user: "{{ proxy_cn_target_user }}"
+      when:
+        - proxy_cn_state == 'present'
+        - proxy_cn_configure_git | bool
+        - proxy_cn_target_user | length > 0
+
+    - name: Ensure ~/.ssh directory exists for Git SOCKS proxy config
+      ansible.builtin.file:
+        path: "{{ proxy_cn_target_home }}/.ssh"
+        state: directory
+        owner: "{{ proxy_cn_target_user }}"
+        group: "{{ proxy_cn_target_user }}"
+        mode: "0700"
+      when:
+        - proxy_cn_state == 'present'
+        - proxy_cn_configure_git | bool
+        - proxy_cn_socks_url | length > 0
+        - proxy_cn_target_home is defined
+
+    - name: Configure SSH SOCKS proxy block for github.com
+      ansible.builtin.blockinfile:
+        path: "{{ proxy_cn_target_home }}/.ssh/config"
+        create: true
+        owner: "{{ proxy_cn_target_user }}"
+        group: "{{ proxy_cn_target_user }}"
+        mode: "0600"
+        marker: "# {mark} ANSIBLE MANAGED PROXY_CN GITHUB"
+        block: |
+          Host github.com
+            ProxyCommand nc -X 5 -x {{ proxy_cn_socks_url | regex_replace('^socks5h?://([^/]+).*$', '\1') }} %h %p
+      when:
+        - proxy_cn_state == 'present'
+        - proxy_cn_configure_git | bool
+        - proxy_cn_socks_url | length > 0
+        - proxy_cn_target_home is defined
+
+    - name: Print optional proxy verification commands
+      ansible.builtin.debug:
+        msg:
+          - "proxy_cn configured. Verify manually once your proxy daemon is running:"
+          - "  source /etc/profile.d/99-proxy-helpers.sh && proxy_on && curl -I --max-time 5 https://github.com"
+          - "  docker info | grep -i proxy"
+      when: proxy_cn_state == 'present'
+
+    # --- Absent state (rollback) ---
+    - name: Remove shell proxy helper functions
+      ansible.builtin.file:
+        path: /etc/profile.d/99-proxy-helpers.sh
+        state: absent
+      when: proxy_cn_state == 'absent'
+
+    - name: Remove Docker daemon proxy drop-in
+      ansible.builtin.file:
+        path: /etc/systemd/system/docker.service.d/http-proxy.conf
+        state: absent
+      when: proxy_cn_state == 'absent'
+      notify: Reload systemd daemon for proxy_cn
+
+    - name: Remove APT domain-scoped proxy config
+      ansible.builtin.file:
+        path: /etc/apt/apt.conf.d/95-proxy-domains
+        state: absent
+      when: proxy_cn_state == 'absent'
+
+    - name: Remove Git HTTP proxy for github.com
+      community.general.git_config:
+        name: http.https://github.com.proxy
+        scope: global
+        state: absent
+      become: true
+      become_user: "{{ proxy_cn_target_user }}"
+      when:
+        - proxy_cn_state == 'absent'
+        - proxy_cn_target_user | length > 0
+
+    - name: Check whether target user ~/.ssh/config exists before cleanup
+      ansible.builtin.stat:
+        path: "{{ proxy_cn_target_home }}/.ssh/config"
+      register: proxy_cn_ssh_config_stat
+      when:
+        - proxy_cn_state == 'absent'
+        - proxy_cn_target_home is defined
+
+    - name: Remove SSH SOCKS proxy block for github.com
+      ansible.builtin.blockinfile:
+        path: "{{ proxy_cn_target_home }}/.ssh/config"
+        marker: "# {mark} ANSIBLE MANAGED PROXY_CN GITHUB"
+        state: absent
+      when:
+        - proxy_cn_state == 'absent'
+        - proxy_cn_target_home is defined
+        - proxy_cn_ssh_config_stat.stat.exists | default(false)

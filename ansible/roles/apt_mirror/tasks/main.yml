@@ -1,0 +1,61 @@
+---
+- name: Validate apt_mirror parameters
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Ubuntu'
+      - apt_mirror_scheme in ['http', 'https']
+      - apt_mirror_host is match('^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?(:[0-9]{1,5})?$')
+    fail_msg: >-
+      Invalid OS or apt_mirror settings: distribution={{ ansible_facts['distribution'] }},
+      scheme={{ apt_mirror_scheme }}, host={{ apt_mirror_host }}
+
+- name: Compute target APT mirror URI
+  ansible.builtin.set_fact:
+    apt_mirror_repo_path: "{{ 'ubuntu-ports' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'ubuntu' }}"
+    apt_mirror_uri: "{{ apt_mirror_scheme }}://{{ apt_mirror_host }}/{{ 'ubuntu-ports' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'ubuntu' }}/"
+    apt_mirror_uri_regex: 'https?://(([a-z]{2}\.)?(archive|security)\.ubuntu\.com/ubuntu|ports\.ubuntu\.com/ubuntu-ports)/?'
+
+- name: Check candidate APT source files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/apt/sources.list.d/ubuntu.sources
+    - /etc/apt/sources.list
+  register: apt_mirror_source_stats
+
+- name: Switch official Ubuntu URIs to Chinese mirror
+  ansible.builtin.replace:
+    path: "{{ item.stat.path }}"
+    regexp: "{{ apt_mirror_uri_regex }}"
+    replace: "{{ apt_mirror_uri }}"
+    backup: "{{ apt_mirror_backup | bool }}"
+  loop: "{{ apt_mirror_source_stats.results }}"
+  loop_control:
+    label: "{{ item.stat.path }}"
+  when: item.stat.exists
+  register: apt_mirror_replace_results
+
+- name: Check whether cloud-init config directory exists
+  ansible.builtin.stat:
+    path: /etc/cloud/cloud.cfg.d
+  register: apt_mirror_cloud_init_dir
+  when:
+    - apt_mirror_preserve_cloud_init | bool
+    - apt_mirror_replace_results is changed
+
+- name: Preserve APT sources from cloud-init overwrite
+  ansible.builtin.copy:
+    dest: /etc/cloud/cloud.cfg.d/99-preserve-sources.cfg
+    content: "preserve_sources_list: true\n"
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - apt_mirror_preserve_cloud_init | bool
+    - apt_mirror_replace_results is changed
+    - apt_mirror_cloud_init_dir.stat.exists | default(false)
+
+- name: Refresh APT cache after mirror change
+  ansible.builtin.apt:
+    update_cache: true
+  when: apt_mirror_replace_results is changed

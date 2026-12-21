@@ -1,0 +1,87 @@
+# Ubuntu Ansible Automation
+
+面向多台 Ubuntu（22.04 / 24.04）主机的自动化初始化配置。
+
+## 目录结构
+
+```text
+ansible/
+├── ansible.cfg
+├── requirements.yml            # 外部 Galaxy collection 依赖
+├── inventory/
+│   ├── hosts.yml.example       # 主机清单模板（真实 hosts.yml 不进 Git）
+│   └── group_vars/all.yml      # 全局默认变量
+├── playbooks/
+│   └── bootstrap.yml           # 初始化入口
+└── roles/
+    ├── apt_mirror/             # 1. 切换 Ubuntu APT 国内镜像（兼容 DEB822 与 sources.list）
+    ├── base_system/            # 2. 系统升级、基础 CLI、时区与时间同步、Locale、journald 限制
+    ├── system_tuning/          # 3. 可选 Swap、TCP BBR 与基础 sysctl
+    ├── security/               # 4. sudo 用户与公钥、SSH 加固、UFW、fail2ban、安全更新
+    └── proxy_cn/               # 5. 中国大陆环境下按需开启的显式代理配置（默认关闭）
+```
+
+## 快速开始
+
+1. 安装 Ansible 与依赖 collections：
+
+   ```bash
+   brew install ansible
+   # 或
+   uv tool install ansible-core
+
+   cd ansible
+   ansible-galaxy collection install -r requirements.yml
+   ```
+
+2. 准备真实主机清单（已在 `.gitignore` 中忽略）：
+
+   ```bash
+   cp inventory/hosts.yml.example inventory/hosts.yml
+   ```
+
+3. 预演（不修改远端）：
+
+   ```bash
+   ansible-playbook playbooks/bootstrap.yml --check --diff -K
+   ```
+
+4. 实际执行：
+
+   ```bash
+   # 全量主机
+   ansible-playbook playbooks/bootstrap.yml -K
+
+   # 仅指定主机
+   ansible-playbook playbooks/bootstrap.yml --limit lab-01 -K
+
+   # 临时覆盖镜像或协议（如新装机缺少 ca-certificates 时）
+   ansible-playbook playbooks/bootstrap.yml -e apt_mirror_scheme=http -e apt_mirror_host=mirrors.aliyun.com -K
+   ```
+
+## 按模块执行与代理回滚
+
+`playbooks/bootstrap.yml` 中每个 role 都绑定了同名 tag：
+
+```bash
+# 仅执行安全加固
+ansible-playbook playbooks/bootstrap.yml --tags security -K
+
+# 仅执行按需代理配置
+ansible-playbook playbooks/bootstrap.yml --tags proxy_cn \
+  -e proxy_cn_enabled=true \
+  -e proxy_cn_http_url=http://127.0.0.1:7890 \
+  -K
+
+# 回滚并清理 proxy_cn 管理的全部代理配置
+ansible-playbook playbooks/bootstrap.yml --tags proxy_cn \
+  -e proxy_cn_enabled=true \
+  -e proxy_cn_state=absent \
+  -K
+```
+
+## 安全说明
+
+- `security` role 在执行 SSH 加固前会校验目标登录用户的 `~/.ssh/authorized_keys` 存在且非空，并执行 `sshd -t` 校验；失败时自动回滚且不 reload SSH。
+- `proxy_cn` role 默认关闭，不修改 `/etc/environment`，不配置透明代理或 TUN。
+- 真实清单 `inventory/hosts.yml` 不提交到 Git。

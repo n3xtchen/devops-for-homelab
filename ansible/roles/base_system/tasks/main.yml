@@ -1,0 +1,76 @@
+---
+- name: Upgrade installed system packages
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: dist
+  when: base_system_upgrade | bool
+
+- name: Install base CLI packages
+  ansible.builtin.apt:
+    name: "{{ base_system_packages }}"
+    state: present
+    update_cache: "{{ not (base_system_upgrade | bool) }}"
+    cache_valid_time: 3600
+
+- name: Set system timezone
+  community.general.timezone:
+    name: "{{ base_system_timezone }}"
+  when: base_system_timezone | length > 0
+
+- name: Gather service facts for time synchronization check
+  ansible.builtin.service_facts:
+
+- name: Enable and start systemd-timesyncd when chrony is not installed
+  ansible.builtin.systemd:
+    name: systemd-timesyncd
+    enabled: true
+    state: started
+  when:
+    - "'chrony.service' not in ansible_facts.services"
+    - "'systemd-timesyncd.service' in ansible_facts.services"
+
+- name: Enable and start chrony when present
+  ansible.builtin.systemd:
+    name: chrony
+    enabled: true
+    state: started
+  when: "'chrony.service' in ansible_facts.services"
+
+- name: Set hostname when configured
+  ansible.builtin.hostname:
+    name: "{{ base_system_hostname }}"
+  when: base_system_hostname | length > 0
+
+- name: Check whether /etc/locale.gen exists
+  ansible.builtin.stat:
+    path: /etc/locale.gen
+  register: base_system_locale_gen_stat
+  when: base_system_locale | length > 0
+
+- name: Ensure configured locale is generated
+  community.general.locale_gen:
+    name: "{{ base_system_locale }}"
+    state: present
+  when:
+    - base_system_locale | length > 0
+    - not ansible_check_mode or base_system_locale_gen_stat.stat.exists
+
+- name: Ensure journald drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure journald disk and retention limits
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/99-limits.conf
+    content: |
+      [Journal]
+      SystemMaxUse={{ base_system_journal_max_use }}
+      MaxRetentionSec={{ base_system_journal_max_retention }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart systemd-journald

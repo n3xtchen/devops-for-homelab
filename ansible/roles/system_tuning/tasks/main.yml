@@ -1,0 +1,86 @@
+---
+- name: Check whether swapfile already exists
+  ansible.builtin.stat:
+    path: "{{ system_tuning_swap_path }}"
+  register: system_tuning_swap_stat
+  when: system_tuning_swap_enabled | bool
+
+- name: Create swapfile
+  ansible.builtin.command:
+    cmd: "fallocate -l {{ system_tuning_swap_size }} {{ system_tuning_swap_path }}"
+  when:
+    - system_tuning_swap_enabled | bool
+    - not system_tuning_swap_stat.stat.exists
+    - not ansible_check_mode
+  register: system_tuning_swap_created
+  changed_when: true
+
+- name: Set swapfile permissions
+  ansible.builtin.file:
+    path: "{{ system_tuning_swap_path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when:
+    - system_tuning_swap_enabled | bool
+    - system_tuning_swap_stat.stat.exists or (system_tuning_swap_created is changed)
+
+- name: Format swapfile
+  ansible.builtin.command:
+    cmd: "mkswap {{ system_tuning_swap_path }}"
+  when:
+    - system_tuning_swap_enabled | bool
+    - system_tuning_swap_created is changed
+    - not ansible_check_mode
+  changed_when: true
+
+- name: Check active swap devices
+  ansible.builtin.command:
+    cmd: swapon --show=NAME --noheadings
+  register: system_tuning_active_swaps
+  changed_when: false
+  check_mode: false
+  when: system_tuning_swap_enabled | bool
+
+- name: Enable swapfile
+  ansible.builtin.command:
+    cmd: "swapon {{ system_tuning_swap_path }}"
+  when:
+    - system_tuning_swap_enabled | bool
+    - not ansible_check_mode
+    - system_tuning_swap_path not in system_tuning_active_swaps.stdout_lines
+  changed_when: true
+
+- name: Persist swapfile in /etc/fstab
+  ansible.builtin.mount:
+    name: none
+    src: "{{ system_tuning_swap_path }}"
+    fstype: swap
+    opts: sw
+    state: present
+  when: system_tuning_swap_enabled | bool
+
+- name: Configure vm.swappiness when swap is enabled
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "{{ system_tuning_swappiness | string }}"
+    sysctl_file: /etc/sysctl.d/99-homelab-swap.conf
+    state: present
+    reload: true
+  when: system_tuning_swap_enabled | bool
+
+- name: Configure TCP BBR and somaxconn
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-homelab-net.conf
+    state: present
+    reload: true
+  loop:
+    - name: net.core.default_qdisc
+      value: fq
+    - name: net.ipv4.tcp_congestion_control
+      value: bbr
+    - name: net.core.somaxconn
+      value: "{{ system_tuning_somaxconn | string }}"
+  when: system_tuning_enable_bbr | bool

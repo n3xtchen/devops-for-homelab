@@ -1,0 +1,10 @@
+---
+security_admin_user: ""
+security_admin_pubkeys: []
+security_ssh_port: 22
+security_ssh_hardening_enabled: true
+security_ufw_enabled: true
+security_ufw_allow_rules: []
+security_fail2ban_enabled: true
+security_unattended_upgrades_enabled: true
+security_unattended_auto_reboot: false

@@ -1,0 +1,251 @@
+---
+- name: Ensure admin user exists and belongs to sudo group
+  ansible.builtin.user:
+    name: "{{ security_admin_user }}"
+    groups: sudo
+    append: true
+    shell: /bin/bash
+    create_home: true
+    state: present
+  when: security_admin_user | length > 0
+
+- name: Install authorized keys for admin user
+  ansible.posix.authorized_key:
+    user: "{{ security_admin_user }}"
+    key: "{{ item }}"
+    state: present
+  loop: "{{ security_admin_pubkeys }}"
+  when:
+    - security_admin_user | length > 0
+    - security_admin_pubkeys | length > 0
+
+- name: Determine SSH target login user for lockout protection
+  ansible.builtin.set_fact:
+    security_ssh_check_user: "{{ security_admin_user if (security_admin_user | length > 0) else (ansible_user | default('')) }}"
+
+- name: Validate SSH hardening prerequisites
+  ansible.builtin.assert:
+    that:
+      - security_ssh_port | int >= 1
+      - security_ssh_port | int <= 65535
+      - security_ssh_check_user | length > 0
+    fail_msg: >-
+      Invalid SSH hardening settings: security_ssh_port={{ security_ssh_port }},
+      target_user={{ security_ssh_check_user }}.
+  when: security_ssh_hardening_enabled | bool
+
+- name: Resolve home directory for SSH lockout check user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ security_ssh_check_user }}"
+  register: security_target_passwd
+  when: security_ssh_hardening_enabled | bool
+
+- name: Check authorized_keys exists for target SSH user
+  ansible.builtin.stat:
+    path: "{{ ansible_facts.getent_passwd[security_ssh_check_user][4] }}/.ssh/authorized_keys"
+  register: security_auth_keys_stat
+  when:
+    - security_ssh_hardening_enabled | bool
+    - security_ssh_check_user in ansible_facts.getent_passwd
+
+- name: Guard against SSH lockout before hardening
+  ansible.builtin.assert:
+    that:
+      - security_auth_keys_stat.stat.exists | default(false)
+      - (security_auth_keys_stat.stat.size | default(0)) > 0
+    fail_msg: >-
+      Refusing to harden SSH: {{ security_ssh_check_user }}'s authorized_keys is missing or empty.
+  when:
+    - security_ssh_hardening_enabled | bool
+    - not ansible_check_mode
+
+- name: Gather service facts for SSH and fail2ban
+  ansible.builtin.service_facts:
+
+- name: Apply and validate SSH hardening drop-in configuration
+  when: security_ssh_hardening_enabled | bool
+  block:
+    - name: Ensure sshd_config.d directory exists
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write /etc/ssh/sshd_config.d/99-hardening.conf
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        content: |
+          # Managed by Ansible (role: security)
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          MaxAuthTries 3
+          {% if security_ssh_port | int != 22 %}
+          Port {{ security_ssh_port | int }}
+          {% endif %}
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+      register: security_sshd_hardening_cfg
+      notify: Reload SSH service
+
+    - name: Validate full sshd configuration syntax
+      ansible.builtin.command:
+        cmd: sshd -t
+      changed_when: false
+      when:
+        - security_sshd_hardening_cfg is changed
+        - not ansible_check_mode
+  rescue:
+    - name: Restore previous 99-hardening.conf after failed sshd -t
+      ansible.builtin.copy:
+        src: "{{ security_sshd_hardening_cfg.backup_file }}"
+        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - security_sshd_hardening_cfg is defined
+        - security_sshd_hardening_cfg.backup_file is defined
+
+    - name: Remove invalid 99-hardening.conf when no backup existed
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/99-hardening.conf
+        state: absent
+      when:
+        - security_sshd_hardening_cfg is defined
+        - security_sshd_hardening_cfg.backup_file is not defined
+
+    - name: Abort after rolling back invalid SSH hardening config
+      ansible.builtin.fail:
+        msg: "sshd -t failed; rolled back /etc/ssh/sshd_config.d/99-hardening.conf and did not reload SSH."
+
+- name: Ensure UFW package is installed
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+  when: security_ufw_enabled | bool
+
+- name: Check whether ufw binary exists
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: security_ufw_bin
+  when: security_ufw_enabled | bool
+
+- name: Allow SSH port in UFW before enabling firewall
+  community.general.ufw:
+    rule: allow
+    port: "{{ security_ssh_port | string }}"
+    proto: tcp
+  when:
+    - security_ufw_enabled | bool
+    - not ansible_check_mode or security_ufw_bin.stat.exists
+
+- name: Allow extra configured UFW rules
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port | string }}"
+    proto: "{{ item.proto | default('tcp') }}"
+  loop: "{{ security_ufw_allow_rules }}"
+  when:
+    - security_ufw_enabled | bool
+    - security_ufw_allow_rules | length > 0
+    - not ansible_check_mode or security_ufw_bin.stat.exists
+
+- name: Set UFW default deny incoming policy
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+  when:
+    - security_ufw_enabled | bool
+    - not ansible_check_mode or security_ufw_bin.stat.exists
+
+- name: Set UFW default allow outgoing policy
+  community.general.ufw:
+    direction: outgoing
+    policy: allow
+  when:
+    - security_ufw_enabled | bool
+    - not ansible_check_mode or security_ufw_bin.stat.exists
+
+- name: Enable UFW firewall
+  community.general.ufw:
+    state: enabled
+  when:
+    - security_ufw_enabled | bool
+    - not ansible_check_mode or security_ufw_bin.stat.exists
+
+- name: Install fail2ban
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+  when: security_fail2ban_enabled | bool
+
+- name: Ensure fail2ban jail.d directory exists
+  ansible.builtin.file:
+    path: /etc/fail2ban/jail.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: security_fail2ban_enabled | bool
+
+- name: Configure fail2ban sshd jail with systemd backend
+  ansible.builtin.copy:
+    dest: /etc/fail2ban/jail.d/sshd.local
+    content: |
+      # Managed by Ansible (role: security)
+      [sshd]
+      enabled = true
+      backend = systemd
+      port = {{ security_ssh_port | int }}
+    owner: root
+    group: root
+    mode: "0644"
+  when: security_fail2ban_enabled | bool
+  notify: Restart fail2ban
+
+- name: Enable and start fail2ban service
+  ansible.builtin.systemd:
+    name: fail2ban
+    enabled: true
+    state: started
+  when:
+    - security_fail2ban_enabled | bool
+    - not ansible_check_mode or ('fail2ban.service' in ansible_facts.services)
+
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+  when: security_unattended_upgrades_enabled | bool
+
+- name: Configure unattended-upgrades for security patches only
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/51-homelab-unattended-upgrades
+    content: |
+      // Managed by Ansible (role: security)
+      Unattended-Upgrade::Allowed-Origins {
+          "${distro_id}:${distro_codename}-security";
+      };
+      Unattended-Upgrade::Automatic-Reboot "{{ 'true' if (security_unattended_auto_reboot | bool) else 'false' }}";
+    owner: root
+    group: root
+    mode: "0644"
+  when: security_unattended_upgrades_enabled | bool
+
+- name: Enable periodic unattended security updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+  when: security_unattended_upgrades_enabled | bool

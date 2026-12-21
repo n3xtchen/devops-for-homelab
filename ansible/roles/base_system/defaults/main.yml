@@ -1,0 +1,21 @@
+---
+base_system_upgrade: true
+base_system_packages:
+  - curl
+  - wget
+  - git
+  - vim
+  - htop
+  - unzip
+  - jq
+  - net-tools
+  - ca-certificates
+  - gnupg
+  - lsb-release
+  - netcat-openbsd
+  - locales
+base_system_timezone: Asia/Shanghai
+base_system_hostname: ""
+base_system_locale: en_US.UTF-8
+base_system_journal_max_use: 500M
+base_system_journal_max_retention: 14day

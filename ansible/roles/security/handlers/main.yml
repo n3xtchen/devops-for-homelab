@@ -1,0 +1,14 @@
+---
+- name: Reload SSH service
+  ansible.builtin.systemd:
+    name: "{{ 'ssh' if 'ssh.service' in ansible_facts.services else 'sshd' }}"
+    state: reloaded
+  when:
+    - "'ssh.service' in ansible_facts.services or 'sshd.service' in ansible_facts.services"
+
+- name: Restart fail2ban
+  ansible.builtin.systemd:
+    name: fail2ban
+    state: restarted
+  when:
+    - not ansible_check_mode or ('fail2ban.service' in ansible_facts.services)

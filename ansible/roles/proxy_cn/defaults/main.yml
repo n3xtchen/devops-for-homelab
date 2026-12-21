@@ -1,0 +1,12 @@
+---
+proxy_cn_enabled: false
+proxy_cn_state: present
+proxy_cn_http_url: ""
+proxy_cn_socks_url: ""
+proxy_cn_no_proxy: "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.local,.docker.internal"
+proxy_cn_apt_domains:
+  - download.docker.com
+  - pkg.cloudflare.com
+proxy_cn_configure_docker: true
+proxy_cn_configure_git: true
+proxy_cn_target_user: "{{ ansible_user }}"

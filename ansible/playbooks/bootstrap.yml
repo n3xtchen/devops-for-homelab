@@ -1,0 +1,20 @@
+---
+- name: Bootstrap Ubuntu homelab hosts
+  hosts: ubuntu_servers
+  become: true
+  roles:
+    - role: apt_mirror
+      tags:
+        - apt_mirror
+    - role: base_system
+      tags:
+        - base_system
+    - role: system_tuning
+      tags:
+        - system_tuning
+    - role: security
+      tags:
+        - security
+    - role: proxy_cn
+      tags:
+        - proxy_cn

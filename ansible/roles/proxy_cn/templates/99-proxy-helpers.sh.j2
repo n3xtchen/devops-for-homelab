@@ -1,0 +1,25 @@
+# Managed by Ansible (role: proxy_cn)
+# Explicit opt-in proxy helpers. Source is /etc/profile.d; default remains direct.
+
+proxy_on() {
+  export http_proxy='{{ proxy_cn_http_url }}'
+  export https_proxy='{{ proxy_cn_http_url }}'
+  export HTTP_PROXY='{{ proxy_cn_http_url }}'
+  export HTTPS_PROXY='{{ proxy_cn_http_url }}'
+{% if proxy_cn_socks_url | length > 0 %}
+  export all_proxy='{{ proxy_cn_socks_url }}'
+  export ALL_PROXY='{{ proxy_cn_socks_url }}'
+{% else %}
+  export all_proxy='{{ proxy_cn_http_url }}'
+  export ALL_PROXY='{{ proxy_cn_http_url }}'
+{% endif %}
+  export no_proxy='{{ proxy_cn_no_proxy }}'
+  export NO_PROXY='{{ proxy_cn_no_proxy }}'
+  echo "Proxy enabled (HTTP={{ proxy_cn_http_url }}{% if proxy_cn_socks_url | length > 0 %}, SOCKS={{ proxy_cn_socks_url }}{% endif %})"
+}
+
+proxy_off() {
+  unset http_proxy https_proxy all_proxy no_proxy
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY
+  echo "Proxy disabled"
+}

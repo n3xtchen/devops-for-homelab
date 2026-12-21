@@ -1,0 +1,11 @@
+---
+- name: Reload systemd daemon for proxy_cn
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart docker for proxy_cn
+  ansible.builtin.systemd:
+    name: docker
+    daemon_reload: true
+    state: restarted
+  when: "'docker.service' in ansible_facts.services"

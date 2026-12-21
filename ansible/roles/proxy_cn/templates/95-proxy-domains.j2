@@ -1,0 +1,5 @@
+// Managed by Ansible (role: proxy_cn)
+// Only route selected overseas domains through the proxy; Chinese APT mirrors stay direct.
+{% for domain in proxy_cn_apt_domains %}
+Acquire::https::Proxy::{{ domain }} "{{ proxy_cn_http_url }}";
+{% endfor %}

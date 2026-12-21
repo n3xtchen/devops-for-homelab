@@ -1,2 +1,6 @@
 mac/brew-deps-audit/run/*
 !mac/brew-deps-audit/run/.gitkeep
+ansible/inventory/hosts.yml
+ansible/HANDOFF.md
+traefik/usersfile
+*.retry
