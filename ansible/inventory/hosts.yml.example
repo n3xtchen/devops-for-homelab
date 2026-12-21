@@ -11,3 +11,12 @@ all:
         # lab-02:
         #   ansible_host: 10.0.0.58
         #   apt_mirror_host: mirrors.aliyun.com
+    prod_web:
+      hosts:
+        web-01:
+          ansible_host: "2001:db8::1"
+          ansible_port: 22
+          ansible_user: deploy
+          ansible_ssh_private_key_file: ~/.ssh/id_rsa
+          # Optional SOCKS5 proxy and IPv6-only SSH settings:
+          # ansible_ssh_common_args: '-o AddressFamily=inet6 -o ProxyCommand="nc -X 5 -x 127.0.0.1:7890 %h %p"'

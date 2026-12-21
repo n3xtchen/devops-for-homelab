@@ -1,9 +1,10 @@
 ---
-- name: Bootstrap Ubuntu homelab hosts
-  hosts: ubuntu_servers
+- name: Bootstrap Ubuntu homelab and production web hosts
+  hosts: ubuntu_servers:prod_web
   become: true
   roles:
     - role: apt_mirror
+      when: apt_mirror_enabled | default(true) | bool
       tags:
         - apt_mirror
     - role: base_system

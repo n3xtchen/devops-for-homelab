@@ -1,0 +1,17 @@
+---
+# Production web servers (overseas Ubuntu hosts).
+
+# Overseas host: keep official Ubuntu APT sources and do not enable CN proxy.
+apt_mirror_enabled: false
+proxy_cn_enabled: false
+
+# Avoid automatic full dist-upgrade on production web hosts; opt in explicitly when needed.
+base_system_upgrade: false
+
+# Allow HTTP/HTTPS traffic in addition to SSH.
+security_ufw_allow_rules:
+  - port: "80"
+    proto: tcp
+  - port: "443"
+    proto: tcp
+security_unattended_auto_reboot: false
