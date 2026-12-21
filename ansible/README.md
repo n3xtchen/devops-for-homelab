@@ -12,7 +12,8 @@ ansible/
 │   ├── hosts.yml.example       # 主机清单模板（真实 hosts.yml 不进 Git）
 │   └── group_vars/all.yml      # 全局默认变量
 ├── playbooks/
-│   └── bootstrap.yml           # 初始化入口
+│   ├── bootstrap.yml           # 初始化入口
+│   └── init_ansible_user.yml   # 单独初始化 ansible 用户与 sudo 免密
 └── roles/
     ├── apt_mirror/             # 1. 切换 Ubuntu APT 国内镜像（兼容 DEB822 与 sources.list）
     ├── base_system/            # 2. 系统升级、基础 CLI、时区与时间同步、Locale、journald 限制
@@ -22,6 +23,16 @@ ansible/
 ```
 
 ## 快速开始
+
+### 初始化 `ansible` 用户（可选，针对新主机或尚未创建 `ansible` 用户的节点）
+
+```bash
+cd ansible
+ansible-playbook playbooks/init_ansible_user.yml --limit gvps --check --diff -K
+ansible-playbook playbooks/init_ansible_user.yml --limit gvps -K
+```
+
+默认创建 `ansible` 用户、加入 `sudo` 组、安装 `~/.ssh/id_ed25519_ansible.pub`，并配置 `/etc/sudoers.d/90-ansible-nopasswd`（经 `visudo -cf` 校验）。可通过 `-e ansible_bootstrap_pubkey_file=...` 或 `-e ansible_bootstrap_sudo_nopasswd=false` 覆盖。
 
 1. 安装 Ansible 与依赖 collections：
 

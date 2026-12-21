@@ -1,0 +1,61 @@
+---
+- name: Initialize ansible user with SSH public key and passwordless sudo
+  hosts: "{{ target_hosts | default('all') }}"
+  become: true
+  gather_facts: false
+  vars:
+    ansible_bootstrap_user: ansible
+    ansible_bootstrap_shell: /bin/bash
+    ansible_bootstrap_pubkey_file: ~/.ssh/id_ed25519_ansible.pub
+    ansible_bootstrap_pubkey: ""
+    ansible_bootstrap_sudo_nopasswd: true
+  tasks:
+    - name: Resolve SSH public key content
+      ansible.builtin.set_fact:
+        bootstrap_resolved_pubkey: >-
+          {{
+            ansible_bootstrap_pubkey
+            if (ansible_bootstrap_pubkey | length > 0)
+            else lookup('file', ansible_bootstrap_pubkey_file | expanduser)
+          }}
+
+    - name: Validate bootstrap inputs
+      ansible.builtin.assert:
+        that:
+          - ansible_bootstrap_user | length > 0
+          - ansible_bootstrap_user is match('^[a-z_][a-z0-9_-]*$')
+          - (bootstrap_resolved_pubkey | trim) | length > 0
+        fail_msg: >-
+          Invalid bootstrap parameters: user={{ ansible_bootstrap_user }},
+          pubkey_file={{ ansible_bootstrap_pubkey_file }}.
+
+    - name: Ensure bootstrap user exists and belongs to sudo group
+      ansible.builtin.user:
+        name: "{{ ansible_bootstrap_user }}"
+        groups: sudo
+        append: true
+        shell: "{{ ansible_bootstrap_shell }}"
+        create_home: true
+        state: present
+
+    - name: Install authorized SSH public key for bootstrap user
+      ansible.posix.authorized_key:
+        user: "{{ ansible_bootstrap_user }}"
+        key: "{{ bootstrap_resolved_pubkey | trim }}"
+        state: present
+
+    - name: Configure passwordless sudo drop-in for bootstrap user
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/90-{{ ansible_bootstrap_user }}-nopasswd"
+        content: "{{ ansible_bootstrap_user }} ALL=(ALL:ALL) NOPASSWD:ALL\n"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+      when: ansible_bootstrap_sudo_nopasswd | bool
+
+    - name: Remove passwordless sudo drop-in when disabled
+      ansible.builtin.file:
+        path: "/etc/sudoers.d/90-{{ ansible_bootstrap_user }}-nopasswd"
+        state: absent
+      when: not (ansible_bootstrap_sudo_nopasswd | bool)
