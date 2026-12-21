@@ -43,3 +43,13 @@ apt_mirror_preserve_cloud_init: true
 # proxy_cn_socks_url: socks5h://127.0.0.1:7891
 # proxy_cn_configure_docker: true
 # proxy_cn_configure_git: true
+
+# warp_proxy (opt-in only; Cloudflare WARP local SOCKS5 IPv4 egress for IPv6-only hosts)
+# warp_proxy_enabled: false
+# warp_proxy_state: present
+# warp_proxy_host: "127.0.0.1"
+# warp_proxy_port: 40000
+# warp_proxy_check_script: "/usr/local/bin/check-warp.sh"
+# warp_proxy_connect_timeout: 45
+# warp_proxy_check_timeout: 15
+# warp_proxy_run_verify: true

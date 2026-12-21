@@ -18,3 +18,7 @@
     - role: proxy_cn
       tags:
         - proxy_cn
+    - role: warp_proxy
+      when: warp_proxy_enabled | default(false) | bool
+      tags:
+        - warp_proxy

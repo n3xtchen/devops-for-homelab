@@ -19,7 +19,8 @@ ansible/
     ├── base_system/            # 2. 系统升级、基础 CLI、时区与时间同步、Locale、journald 限制
     ├── system_tuning/          # 3. 可选 Swap、TCP BBR 与基础 sysctl
     ├── security/               # 4. sudo 用户与公钥、SSH 加固、UFW、fail2ban、安全更新
-    └── proxy_cn/               # 5. 中国大陆环境下按需开启的显式代理配置（默认关闭）
+    ├── proxy_cn/               # 5. 中国大陆环境下按需开启的显式代理配置（默认关闭）
+    └── warp_proxy/             # 6. IPv6-only 主机按需启用的 Cloudflare WARP 本地 SOCKS5（IPv4 出口）
 ```
 
 ## 快速开始
@@ -89,10 +90,27 @@ ansible-playbook playbooks/bootstrap.yml --tags proxy_cn \
   -e proxy_cn_enabled=true \
   -e proxy_cn_state=absent \
   -K
+
+# 在 IPv6-only 主机上部署 Cloudflare WARP 本地 SOCKS5 (127.0.0.1:40000)
+ansible-playbook playbooks/bootstrap.yml --tags warp_proxy \
+  --limit <target-host> \
+  -e warp_proxy_enabled=true \
+  -K
+
+# 部署后可随时在目标机运行健康检查
+/usr/local/bin/check-warp.sh
+
+# 回滚并彻底移除 Cloudflare WARP
+ansible-playbook playbooks/bootstrap.yml --tags warp_proxy \
+  --limit <target-host> \
+  -e warp_proxy_enabled=true \
+  -e warp_proxy_state=absent \
+  -K
 ```
 
 ## 安全说明
 
 - `security` role 在执行 SSH 加固前会校验目标登录用户的 `~/.ssh/authorized_keys` 存在且非空，并执行 `sshd -t` 校验；失败时自动回滚且不 reload SSH。
 - `proxy_cn` role 默认关闭，不修改 `/etc/environment`，不配置透明代理或 TUN。
+- `warp_proxy` role 默认关闭，仅启用 `warp-cli` Proxy 模式并强制校验绑定 `127.0.0.1`、不改变原生 IPv6 默认路由，不使用 Docker 或第三方脚本。
 - 真实清单 `inventory/hosts.yml` 不提交到 Git。

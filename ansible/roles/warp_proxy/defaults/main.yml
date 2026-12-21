@@ -1,0 +1,22 @@
+---
+# Cloudflare WARP local SOCKS5 proxy (IPv4 egress for IPv6-only Ubuntu hosts).
+# Opt-in only; disabled by default.
+warp_proxy_enabled: false
+warp_proxy_state: present
+
+# Local SOCKS5 listener (must remain loopback-only for safety).
+warp_proxy_host: "127.0.0.1"
+warp_proxy_port: 40000
+
+# Official Cloudflare APT repository.
+warp_proxy_gpg_url: "https://pkg.cloudflareclient.com/pubkey.gpg"
+warp_proxy_repo_base: "https://pkg.cloudflareclient.com/"
+warp_proxy_keyring_path: "/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg"
+warp_proxy_apt_list_path: "/etc/apt/sources.list.d/cloudflare-client.list"
+warp_proxy_data_dir: "/var/lib/cloudflare-warp"
+
+# Health check script destination and timeouts.
+warp_proxy_check_script: "/usr/local/bin/check-warp.sh"
+warp_proxy_connect_timeout: 45
+warp_proxy_check_timeout: 15
+warp_proxy_run_verify: true

@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Cloudflare WARP 本地 SOCKS5 代理（IPv4 出口）健康检查脚本
+# 由 Ansible role `warp_proxy` 部署，适用环境：Ubuntu 24.04 LTS / IPv6-only VPS
+
+SCRIPT_NAME="$(basename "$0")"
+readonly SCRIPT_NAME
+readonly PROXY_HOST="${WARP_PROXY_HOST:-{{ warp_proxy_host }}}"
+readonly PROXY_PORT="${WARP_PROXY_PORT:-{{ warp_proxy_port }}}"
+readonly PROXY_URL="socks5h://${PROXY_HOST}:${PROXY_PORT}"
+readonly TRACE_URL="https://www.cloudflare.com/cdn-cgi/trace"
+readonly IPV4_TRACE_URL="https://1.1.1.1/cdn-cgi/trace"
+readonly CURL_TIMEOUT="${WARP_CHECK_TIMEOUT:-{{ warp_proxy_check_timeout }}}"
+
+# 检查结果标记（1=通过，0=失败）
+STATUS_WARP=0
+STATUS_SOCKS=0
+STATUS_IPV6=0
+STATUS_IPV4_WARP=0
+STATUS_TRACE_ON=0
+
+# 失败诊断信息列表
+DIAGNOSTICS=()
+
+usage() {
+    cat <<EOF
+用法: ${SCRIPT_NAME} [选项]
+
+检查 Cloudflare WARP Proxy 模式状态、本地 SOCKS5 监听、原生 IPv6 连通性、
+经 WARP 的 IPv4 出口连通性，以及 cdn-cgi/trace 是否返回 warp=on。
+
+选项:
+  -h, --help    显示帮助信息
+
+环境变量:
+  WARP_PROXY_HOST      SOCKS5 监听地址（默认: {{ warp_proxy_host }}）
+  WARP_PROXY_PORT      SOCKS5 监听端口（默认: {{ warp_proxy_port }}）
+  WARP_CHECK_TIMEOUT   curl 单次超时秒数（默认: {{ warp_proxy_check_timeout }}）
+EOF
+}
+
+log_section() {
+    printf '\n[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"
+}
+
+log_err() {
+    printf '[ERROR] %s\n' "$*" >&2
+}
+
+add_diag() {
+    DIAGNOSTICS+=("$*")
+}
+
+require_cmd() {
+    local cmd="$1"
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        log_err "缺少必需命令: ${cmd}"
+        add_diag "缺少必需命令: ${cmd}"
+        return 1
+    fi
+}
+
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -h|--help)
+                usage
+                exit 0
+                ;;
+            *)
+                log_err "未知参数: $1"
+                usage >&2
+                exit 2
+                ;;
+        esac
+        shift
+    done
+}
+
+check_warp_status() {
+    log_section "1/5 检查 Cloudflare WARP 状态"
+    local output=""
+    if ! output="$(warp-cli --accept-tos status 2>&1)"; then
+        printf '%s\n' "$output"
+        add_diag "warp-cli status 执行失败；请检查 warp-svc 服务: systemctl status warp-svc"
+        return 0
+    fi
+    printf '%s\n' "$output"
+
+    if printf '%s\n' "$output" | grep -Eqi 'Status update:.*Connected'; then
+        STATUS_WARP=1
+    else
+        add_diag "WARP 未处于 Connected 状态；可执行: warp-cli --accept-tos connect && journalctl -u warp-svc -n 50 --no-pager"
+    fi
+}
+
+print_registration_info() {
+    log_section "2/5 查看 Cloudflare WARP 注册信息"
+    local output=""
+    if ! output="$(warp-cli --accept-tos registration show 2>&1)"; then
+        printf '%s\n' "$output"
+        add_diag "无法读取 WARP 注册信息；可执行: warp-cli --accept-tos registration new"
+        return 0
+    fi
+    printf '%s\n' "$output"
+}
+
+check_socks_listener() {
+    log_section "3/5 检查本地 SOCKS5 监听 (${PROXY_HOST}:${PROXY_PORT})"
+    local listeners=""
+    if ! listeners="$(ss -lntH 2>&1)"; then
+        printf '%s\n' "$listeners"
+        add_diag "ss 命令执行失败，无法检查端口监听状态"
+        return 0
+    fi
+
+    local matched=""
+    matched="$(printf '%s\n' "$listeners" | awk -v target="${PROXY_HOST}:${PROXY_PORT}" '$4 == target { print }')"
+    if [[ -n "$matched" ]]; then
+        printf '%s\n' "$matched"
+        STATUS_SOCKS=1
+    else
+        printf '未找到 %s:%s 的监听套接字。\n' "$PROXY_HOST" "$PROXY_PORT"
+        printf '当前含端口 %s 的监听记录：\n' "$PROXY_PORT"
+        printf '%s\n' "$listeners" | awk -v p=":${PROXY_PORT}$" '$4 ~ p { print }' || true
+        add_diag "未在 ${PROXY_HOST}:${PROXY_PORT} 检测到监听；请确认已启用 Proxy 模式并设置端口: warp-cli --accept-tos mode proxy && warp-cli --accept-tos proxy port ${PROXY_PORT}"
+    fi
+}
+
+check_ipv6_direct() {
+    log_section "4/5 检查原生 IPv6 直连连通性"
+    local ipv6_trace=""
+    if ipv6_trace="$(curl -6 -fsS --max-time "$CURL_TIMEOUT" "$TRACE_URL" 2>&1)"; then
+        local ipv6_addr=""
+        ipv6_addr="$(printf '%s\n' "$ipv6_trace" | awk -F= '$1 == "ip" { print $2 }')"
+        printf 'IPv6 直连成功，出口地址: %s\n' "${ipv6_addr:-unknown}"
+        STATUS_IPV6=1
+    else
+        printf '%s\n' "$ipv6_trace"
+        add_diag "原生 IPv6 直连失败；请检查默认路由 (ip -6 route show default) 与 DNS 解析"
+    fi
+}
+
+check_ipv4_and_warp_trace() {
+    log_section "5/5 检查经 SOCKS5 (${PROXY_URL}) 的 IPv4 连通性与 warp=on"
+
+    local ipv4_trace=""
+    if ipv4_trace="$(curl -4 -fsS --max-time "$CURL_TIMEOUT" --proxy "$PROXY_URL" "$IPV4_TRACE_URL" 2>&1)"; then
+        local warp_ipv4=""
+        warp_ipv4="$(printf '%s\n' "$ipv4_trace" | awk -F= '$1 == "ip" { print $2 }')"
+        printf '经 WARP 的 IPv4 连通成功，出口 IPv4: %s\n' "${warp_ipv4:-unknown}"
+        STATUS_IPV4_WARP=1
+    else
+        printf '%s\n' "$ipv4_trace"
+        add_diag "经 SOCKS5 访问 IPv4 目标 (${IPV4_TRACE_URL}) 失败；请确认 warp-cli 处于 Proxy 模式且已连接"
+    fi
+
+    local cf_trace=""
+    if cf_trace="$(curl -fsS --max-time "$CURL_TIMEOUT" --proxy "$PROXY_URL" "$TRACE_URL" 2>&1)"; then
+        printf '%s\n' "$cf_trace"
+        if printf '%s\n' "$cf_trace" | grep -qx 'warp=on'; then
+            STATUS_TRACE_ON=1
+        else
+            add_diag "SOCKS5 请求 ${TRACE_URL} 成功，但响应中未包含 warp=on"
+        fi
+    else
+        printf '%s\n' "$cf_trace"
+        add_diag "经 SOCKS5 请求 ${TRACE_URL} 失败"
+    fi
+}
+
+print_summary() {
+    printf '\n================ 检查汇总 ================\n'
+    if [[ "$STATUS_WARP" -eq 1 ]]; then
+        printf '✓ Warp connected\n'
+    else
+        printf '✗ Warp connected (FAILED)\n'
+    fi
+
+    if [[ "$STATUS_SOCKS" -eq 1 ]]; then
+        printf '✓ SOCKS5 listening\n'
+    else
+        printf '✗ SOCKS5 listening (FAILED)\n'
+    fi
+
+    if [[ "$STATUS_IPV6" -eq 1 ]]; then
+        printf '✓ IPv6 OK\n'
+    else
+        printf '✗ IPv6 OK (FAILED)\n'
+    fi
+
+    if [[ "$STATUS_IPV4_WARP" -eq 1 ]]; then
+        printf '✓ IPv4 via Warp OK\n'
+    else
+        printf '✗ IPv4 via Warp OK (FAILED)\n'
+    fi
+
+    if [[ "$STATUS_TRACE_ON" -eq 1 ]]; then
+        printf '✓ warp=on confirmed\n'
+    else
+        printf '✗ warp=on confirmed (FAILED)\n'
+    fi
+    printf '==========================================\n'
+
+    if [[ "$STATUS_WARP" -eq 1 && "$STATUS_SOCKS" -eq 1 && "$STATUS_IPV6" -eq 1 && "$STATUS_IPV4_WARP" -eq 1 && "$STATUS_TRACE_ON" -eq 1 ]]; then
+        return 0
+    fi
+
+    if (( {% raw %}${#DIAGNOSTICS[@]}{% endraw %} > 0 )); then
+        printf '\n诊断建议:\n' >&2
+        local item=""
+        for item in "${DIAGNOSTICS[@]}"; do
+            printf '  - %s\n' "$item" >&2
+        done
+    fi
+    return 1
+}
+
+main() {
+    parse_args "$@"
+
+    local preflight_ok=1
+    require_cmd warp-cli || preflight_ok=0
+    require_cmd ss || preflight_ok=0
+    require_cmd curl || preflight_ok=0
+    require_cmd awk || preflight_ok=0
+    require_cmd grep || preflight_ok=0
+
+    if [[ "$preflight_ok" -ne 1 ]]; then
+        print_summary || true
+        exit 1
+    fi
+
+    check_warp_status
+    print_registration_info
+    check_socks_listener
+    check_ipv6_direct
+    check_ipv4_and_warp_trace
+
+    if ! print_summary; then
+        exit 1
+    fi
+}
+
+main "$@"
