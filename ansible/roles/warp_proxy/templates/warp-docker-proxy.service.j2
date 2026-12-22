@@ -1,0 +1,18 @@
+[Unit]
+Description=Cloudflare WARP SOCKS5 proxy forwarder for Docker bridge
+Documentation=man:systemd-socket-proxyd(8)
+Requires=warp-svc.service {{ warp_proxy_docker_proxy_unit }}.socket
+After=warp-svc.service {{ warp_proxy_docker_proxy_unit }}.socket
+
+[Service]
+ExecStart={{ warp_proxy_socket_proxyd_bin }} --exit-idle-time={{ warp_proxy_docker_proxy_idle_timeout }} {{ warp_proxy_host }}:{{ warp_proxy_port }}
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+# Keep PrivateNetwork=no so proxyd can connect to host {{ warp_proxy_host }}:{{ warp_proxy_port }}.
+PrivateNetwork=no
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=

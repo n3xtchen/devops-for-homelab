@@ -1,0 +1,7 @@
+---
+- name: Stop warp docker proxy service
+  ansible.builtin.systemd:
+    name: "{{ warp_proxy_docker_proxy_unit }}.service"
+    state: stopped
+    daemon_reload: true
+  when: not ansible_check_mode

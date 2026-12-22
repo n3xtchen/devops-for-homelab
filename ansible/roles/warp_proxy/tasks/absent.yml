@@ -21,6 +21,9 @@
     - not ansible_check_mode
     - warp_proxy_cli_stat.stat.exists | default(false)
 
+- name: Remove Docker bridge systemd-socket-proxyd resources
+  ansible.builtin.include_tasks: docker_bridge_absent.yml
+
 - name: Gather service facts before stopping warp-svc
   ansible.builtin.service_facts:
 
@@ -51,6 +54,7 @@
 - name: Reload systemd daemon
   ansible.builtin.systemd:
     daemon_reload: true
+  when: not ansible_check_mode
 
 - name: Refresh APT cache after removing Cloudflare repository
   ansible.builtin.apt:

@@ -20,3 +20,14 @@ warp_proxy_check_script: "/usr/local/bin/check-warp.sh"
 warp_proxy_connect_timeout: 45
 warp_proxy_check_timeout: 15
 warp_proxy_run_verify: true
+
+# Optional systemd-socket-proxyd forwarder to expose loopback SOCKS5 to a Docker bridge gateway.
+# Opt-in only; keeps warp-svc strictly bound to 127.0.0.1 and binds the proxy socket only to the bridge IP.
+warp_proxy_docker_bridge_enabled: false
+warp_proxy_docker_bridge_ip: ""
+warp_proxy_docker_bridge_subnet: ""
+warp_proxy_docker_proxy_port: "{{ warp_proxy_port }}"
+warp_proxy_docker_proxy_unit: "warp-docker-proxy"
+warp_proxy_docker_proxy_idle_timeout: "5m"
+warp_proxy_socket_proxyd_bin: "/usr/lib/systemd/systemd-socket-proxyd"
+warp_proxy_systemd_unit_dir: "/etc/systemd/system"

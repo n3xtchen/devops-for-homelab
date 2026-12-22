@@ -1,0 +1,68 @@
+---
+- name: Check if warp docker proxy socket unit exists
+  ansible.builtin.stat:
+    path: "{{ warp_proxy_systemd_unit_dir }}/{{ warp_proxy_docker_proxy_unit }}.socket"
+  register: warp_proxy_docker_socket_absent_stat
+  check_mode: false
+
+- name: Check if warp docker proxy service unit exists
+  ansible.builtin.stat:
+    path: "{{ warp_proxy_systemd_unit_dir }}/{{ warp_proxy_docker_proxy_unit }}.service"
+  register: warp_proxy_docker_service_absent_stat
+  check_mode: false
+
+- name: Stop and disable warp docker proxy socket
+  ansible.builtin.systemd:
+    name: "{{ warp_proxy_docker_proxy_unit }}.socket"
+    enabled: false
+    state: stopped
+  when:
+    - not ansible_check_mode
+    - warp_proxy_docker_socket_absent_stat.stat.exists | default(false)
+
+- name: Stop warp docker proxy service
+  ansible.builtin.systemd:
+    name: "{{ warp_proxy_docker_proxy_unit }}.service"
+    state: stopped
+  when:
+    - not ansible_check_mode
+    - warp_proxy_docker_service_absent_stat.stat.exists | default(false)
+
+- name: Remove warp docker proxy systemd unit files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ warp_proxy_systemd_unit_dir }}/{{ warp_proxy_docker_proxy_unit }}.socket"
+    - "{{ warp_proxy_systemd_unit_dir }}/{{ warp_proxy_docker_proxy_unit }}.service"
+
+- name: Reload systemd daemon after removing warp docker proxy units
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when:
+    - not ansible_check_mode
+    - (warp_proxy_docker_socket_absent_stat.stat.exists | default(false))
+      or (warp_proxy_docker_service_absent_stat.stat.exists | default(false))
+
+- name: Check whether ufw binary exists before removing Docker bridge rule
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: warp_proxy_absent_ufw_bin
+  check_mode: false
+  when:
+    - (warp_proxy_docker_bridge_subnet | default('', true) | string | length) > 0
+    - (warp_proxy_docker_bridge_ip | default('', true) | string | length) > 0
+
+- name: Remove UFW rule for Docker bridge SOCKS5 proxy
+  community.general.ufw:
+    rule: allow
+    direction: in
+    from_ip: "{{ warp_proxy_docker_bridge_subnet }}"
+    to_ip: "{{ warp_proxy_docker_bridge_ip }}"
+    to_port: "{{ warp_proxy_docker_proxy_port | int | string }}"
+    proto: tcp
+    delete: true
+  when:
+    - (warp_proxy_docker_bridge_subnet | default('', true) | string | length) > 0
+    - (warp_proxy_docker_bridge_ip | default('', true) | string | length) > 0
+    - warp_proxy_absent_ufw_bin.stat.exists | default(false)

@@ -53,3 +53,9 @@ apt_mirror_preserve_cloud_init: true
 # warp_proxy_connect_timeout: 45
 # warp_proxy_check_timeout: 15
 # warp_proxy_run_verify: true
+# warp_proxy_docker_bridge_enabled: false
+# warp_proxy_docker_bridge_ip: ""
+# warp_proxy_docker_bridge_subnet: ""
+# warp_proxy_docker_proxy_port: 40000
+# warp_proxy_docker_proxy_unit: "warp-docker-proxy"
+# warp_proxy_docker_proxy_idle_timeout: "5m"

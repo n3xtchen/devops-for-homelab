@@ -239,3 +239,133 @@
     - not ansible_check_mode
     - warp_proxy_run_verify | bool
     - warp_proxy_verify_result is defined
+
+- name: Configure systemd-socket-proxyd for Docker bridge
+  when: warp_proxy_docker_bridge_enabled | bool
+  block:
+    - name: Validate Docker bridge proxy parameters
+      ansible.builtin.assert:
+        that:
+          - warp_proxy_docker_bridge_ip is match('^(10(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|172\.(1[6-9]|2[0-9]|3[0-1])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|192\.168(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})\Z')
+          - (warp_proxy_docker_bridge_subnet | default('', true) | string | length == 0) or (warp_proxy_docker_bridge_subnet is match('^(10(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}/([8-9]|[1-2][0-9]|3[0-2])|172\.(1[6-9]|2[0-9]|3[0-1])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}/(1[2-9]|2[0-9]|3[0-2])|192\.168(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}/(1[6-9]|2[0-9]|3[0-2]))\Z'))
+          - (warp_proxy_docker_proxy_port | int) >= 1
+          - (warp_proxy_docker_proxy_port | int) <= 65535
+          - warp_proxy_docker_proxy_unit is match('^[A-Za-z0-9_.-]+\Z')
+          - warp_proxy_docker_proxy_idle_timeout is match('^[0-9]+(us|ms|s|m|h|d)?\Z')
+          - warp_proxy_socket_proxyd_bin is match('^/[A-Za-z0-9_./-]+\Z')
+        fail_msg: >-
+          Invalid Docker bridge proxy settings: bridge_ip='{{ warp_proxy_docker_bridge_ip }}'
+          (must be a valid RFC1918 private IPv4 address),
+          subnet='{{ warp_proxy_docker_bridge_subnet }}' (optional RFC1918 IPv4 CIDR),
+          port='{{ warp_proxy_docker_proxy_port }}' (1-65535),
+          unit='{{ warp_proxy_docker_proxy_unit }}',
+          idle_timeout='{{ warp_proxy_docker_proxy_idle_timeout }}',
+          bin='{{ warp_proxy_socket_proxyd_bin }}'.
+
+    - name: Check that systemd-socket-proxyd binary exists
+      ansible.builtin.stat:
+        path: "{{ warp_proxy_socket_proxyd_bin }}"
+      register: warp_proxy_socket_proxyd_stat
+      check_mode: false
+
+    - name: Assert systemd-socket-proxyd is preinstalled
+      ansible.builtin.assert:
+        that:
+          - warp_proxy_socket_proxyd_stat.stat.exists | default(false)
+          - warp_proxy_socket_proxyd_stat.stat.executable | default(false)
+        fail_msg: >-
+          {{ warp_proxy_socket_proxyd_bin }} not found or not executable.
+          This role forbids installing extra proxy packages (e.g. socat).
+
+    - name: Check if Docker bridge proxy socket unit already exists
+      ansible.builtin.stat:
+        path: "{{ warp_proxy_systemd_unit_dir }}/{{ warp_proxy_docker_proxy_unit }}.socket"
+      register: warp_proxy_docker_socket_stat
+      check_mode: false
+
+    - name: Deploy warp docker proxy socket unit
+      ansible.builtin.template:
+        src: warp-docker-proxy.socket.j2
+        dest: "{{ warp_proxy_systemd_unit_dir }}/{{ warp_proxy_docker_proxy_unit }}.socket"
+        owner: root
+        group: root
+        mode: "0644"
+      register: warp_proxy_docker_socket_template
+
+    - name: Deploy warp docker proxy service unit
+      ansible.builtin.template:
+        src: warp-docker-proxy.service.j2
+        dest: "{{ warp_proxy_systemd_unit_dir }}/{{ warp_proxy_docker_proxy_unit }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+      notify:
+        - Stop warp docker proxy service
+
+    - name: Check whether ufw binary exists before adding Docker bridge rule
+      ansible.builtin.stat:
+        path: /usr/sbin/ufw
+      register: warp_proxy_present_ufw_bin
+      check_mode: false
+      when: warp_proxy_docker_bridge_subnet | length > 0
+
+    - name: Allow Docker bridge subnet to reach WARP SOCKS5 proxy in UFW
+      community.general.ufw:
+        rule: allow
+        direction: in
+        from_ip: "{{ warp_proxy_docker_bridge_subnet }}"
+        to_ip: "{{ warp_proxy_docker_bridge_ip }}"
+        to_port: "{{ warp_proxy_docker_proxy_port | int | string }}"
+        proto: tcp
+        comment: "WARP SOCKS5 Docker bridge proxy"
+      when:
+        - (warp_proxy_docker_bridge_subnet | default('', true) | string | length) > 0
+        - warp_proxy_present_ufw_bin.stat.exists | default(false)
+
+    - name: Skip socket activation check during check_mode before unit exists
+      ansible.builtin.debug:
+        msg: >-
+          check_mode: {{ warp_proxy_systemd_unit_dir }}/{{ warp_proxy_docker_proxy_unit }}.socket does not exist yet
+          on target host; skipping systemd enable/start check until real apply.
+      when:
+        - ansible_check_mode
+        - not (warp_proxy_docker_socket_stat.stat.exists | default(false))
+
+    - name: Enable and start warp docker proxy socket (on-demand activation)
+      ansible.builtin.systemd:
+        name: "{{ warp_proxy_docker_proxy_unit }}.socket"
+        enabled: true
+        state: started
+        daemon_reload: "{{ warp_proxy_docker_socket_template.changed | default(false) }}"
+      when: not ansible_check_mode or (warp_proxy_docker_socket_stat.stat.exists | default(false))
+
+    - name: Restart warp docker proxy socket when existing socket unit changed
+      ansible.builtin.systemd:
+        name: "{{ warp_proxy_docker_proxy_unit }}.socket"
+        state: restarted
+      when:
+        - not ansible_check_mode
+        - warp_proxy_docker_socket_stat.stat.exists | default(false)
+        - warp_proxy_docker_socket_template.changed | default(false)
+
+    - name: Verify Docker bridge SOCKS5 socket is listening
+      ansible.builtin.command:
+        cmd: "ss -lntH sport = :{{ warp_proxy_docker_proxy_port | int }}"
+      register: warp_proxy_docker_socket_listen
+      changed_when: false
+      failed_when: >-
+        warp_proxy_docker_socket_listen.rc != 0 or
+        warp_proxy_docker_socket_listen.stdout is not search(
+          '(?m)^LISTEN\s+\S+\s+\S+\s+'
+          ~ (warp_proxy_docker_bridge_ip | regex_escape)
+          ~ ':'
+          ~ (warp_proxy_docker_proxy_port | int | string)
+          ~ '(?:\s|$)'
+        )
+      when:
+        - not ansible_check_mode
+        - warp_proxy_run_verify | bool
+
+- name: Remove systemd-socket-proxyd for Docker bridge when disabled
+  ansible.builtin.include_tasks: docker_bridge_absent.yml
+  when: not (warp_proxy_docker_bridge_enabled | bool)

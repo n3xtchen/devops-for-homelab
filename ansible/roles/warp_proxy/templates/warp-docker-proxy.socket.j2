@@ -1,0 +1,11 @@
+[Unit]
+Description=Cloudflare WARP SOCKS5 proxy socket for Docker bridge
+Documentation=man:systemd-socket-proxyd(8)
+
+[Socket]
+ListenStream={{ warp_proxy_docker_bridge_ip }}:{{ warp_proxy_docker_proxy_port | int }}
+FreeBind=yes
+NoDelay=yes
+
+[Install]
+WantedBy=sockets.target

@@ -122,5 +122,5 @@ ansible-playbook playbooks/bootstrap.yml --tags warp_proxy \
 - 变更 `security_ssh_port`（非 22）时，UFW 默认同时放行 22 与新端口（`security_ssh_keep_legacy_port: true`）；确认新端口可登录后，再通过 `-e security_ssh_keep_legacy_port=false` 或手动删规则收敛 22 端口。
 - Docker 发布的端口会绕过 UFW。
 - `proxy_cn` role 默认关闭，不修改 `/etc/environment`，不配置透明代理或 TUN。
-- `warp_proxy` role 默认关闭，仅启用 `warp-cli` Proxy 模式并强制校验绑定 `127.0.0.1`、不改变原生 IPv6 默认路由，不使用 Docker 或第三方脚本。
+- `warp_proxy` role 默认关闭，仅启用 `warp-cli` Proxy 模式并强制校验绑定 `127.0.0.1`、不改变原生 IPv6 默认路由，不使用 Docker 或第三方脚本。如需向 Docker 网桥容器暴露 SOCKS5，可显式开启 `warp_proxy_docker_bridge_enabled: true` 并配置 RFC1918 私网 `warp_proxy_docker_bridge_ip`（通过系统自带 `systemd-socket-proxyd` 按需转发）；启用 UFW 时建议同时设置 `warp_proxy_docker_bridge_subnet` 以最小范围放行入站流量，且关闭/回滚时若需自动清理对应 UFW 规则应保留这两个变量。
 - 真实清单 `inventory/hosts.yml` 不提交到 Git。
