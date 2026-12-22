@@ -40,39 +40,19 @@
 
 - name: Ensure APT keyrings directory exists
   ansible.builtin.file:
-    path: /usr/share/keyrings
+    path: /etc/apt/keyrings
     state: directory
     owner: root
     group: root
     mode: "0755"
 
-- name: Download Cloudflare WARP GPG public key
+- name: Download Cloudflare WARP armored GPG public key
   ansible.builtin.get_url:
     url: "{{ warp_proxy_gpg_url }}"
-    dest: /tmp/cloudflare-warp-pubkey.gpg
-    mode: "0644"
-    force: false
-
-- name: Dearmor Cloudflare WARP GPG keyring
-  ansible.builtin.command: >-
-    gpg --batch --yes --dearmor
-    --output {{ warp_proxy_keyring_path }}
-    /tmp/cloudflare-warp-pubkey.gpg
-  args:
-    creates: "{{ warp_proxy_keyring_path }}"
-
-- name: Ensure keyring file permissions are 0644
-  ansible.builtin.file:
-    path: "{{ warp_proxy_keyring_path }}"
+    dest: "{{ warp_proxy_keyring_path }}"
     owner: root
     group: root
     mode: "0644"
-  when: not ansible_check_mode
-
-- name: Remove temporary GPG key download
-  ansible.builtin.file:
-    path: /tmp/cloudflare-warp-pubkey.gpg
-    state: absent
 
 - name: Check if official Cloudflare WARP APT repository is already configured
   ansible.builtin.stat:
@@ -90,7 +70,6 @@
     owner: root
     group: root
     mode: "0644"
-  register: warp_proxy_repo_file
 
 - name: Skip cloudflare-warp install and service check during check_mode before repo exists
   ansible.builtin.debug:
@@ -156,13 +135,14 @@
     - not ansible_check_mode
     - warp_proxy_settings_before.stdout is not search('(?i)mode.*proxy')
 
+# Matches both legacy ("proxy port 40000") and newer ("Mode: WarpProxy on port 40000") warp-cli output.
 - name: Set WARP local SOCKS5 proxy port
   ansible.builtin.command: "warp-cli --accept-tos proxy port {{ warp_proxy_port }}"
   register: warp_proxy_set_port
   changed_when: true
   when:
     - not ansible_check_mode
-    - warp_proxy_settings_before.stdout is not search('(?i)proxy port.*' ~ (warp_proxy_port | string))
+    - warp_proxy_settings_before.stdout is not search('(?i)(proxy port|WarpProxy on port)\\D*' ~ (warp_proxy_port | string) ~ '\\b')
 
 - name: Connect Cloudflare WARP in proxy mode
   ansible.builtin.command: warp-cli --accept-tos connect

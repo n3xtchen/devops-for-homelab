@@ -52,8 +52,8 @@
   changed_when: true
 
 - name: Persist swapfile in /etc/fstab
-  ansible.builtin.mount:
-    name: none
+  ansible.posix.mount:
+    path: none
     src: "{{ system_tuning_swap_path }}"
     fstype: swap
     opts: sw

@@ -1,9 +1,8 @@
 ---
 - name: Check if warp-cli is installed
-  ansible.builtin.command: command -v warp-cli
-  register: warp_proxy_cli_check
-  changed_when: false
-  failed_when: false
+  ansible.builtin.stat:
+    path: /usr/bin/warp-cli
+  register: warp_proxy_cli_stat
   check_mode: false
 
 - name: Disconnect Cloudflare WARP before removal
@@ -12,7 +11,7 @@
   failed_when: false
   when:
     - not ansible_check_mode
-    - warp_proxy_cli_check.rc | default(1) == 0
+    - warp_proxy_cli_stat.stat.exists | default(false)
 
 - name: Unregister Cloudflare WARP account before removal
   ansible.builtin.command: warp-cli --accept-tos registration delete
@@ -20,7 +19,7 @@
   failed_when: false
   when:
     - not ansible_check_mode
-    - warp_proxy_cli_check.rc | default(1) == 0
+    - warp_proxy_cli_stat.stat.exists | default(false)
 
 - name: Gather service facts before stopping warp-svc
   ansible.builtin.service_facts:
@@ -32,12 +31,11 @@
     state: stopped
   when: "'warp-svc.service' in ansible_facts.services"
 
-- name: Purge cloudflare-warp package and unused dependencies
+- name: Purge cloudflare-warp package
   ansible.builtin.apt:
     name: cloudflare-warp
     state: absent
     purge: true
-    autoremove: true
 
 - name: Remove Cloudflare WARP APT repository, keyring, health check script, and data directory
   ansible.builtin.file:
@@ -46,10 +44,11 @@
   loop:
     - "{{ warp_proxy_apt_list_path }}"
     - "{{ warp_proxy_keyring_path }}"
+    - /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
     - "{{ warp_proxy_check_script }}"
     - "{{ warp_proxy_data_dir }}"
 
-- name: Reload systemd daemon and refresh APT cache
+- name: Reload systemd daemon
   ansible.builtin.systemd:
     daemon_reload: true
 

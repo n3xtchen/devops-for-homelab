@@ -1,8 +1,4 @@
 ---
-- name: Reload systemd daemon for proxy_cn
-  ansible.builtin.systemd:
-    daemon_reload: true
-
 - name: Restart docker for proxy_cn
   ansible.builtin.systemd:
     name: docker

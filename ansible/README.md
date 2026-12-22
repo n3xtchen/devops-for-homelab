@@ -27,10 +27,18 @@ ansible/
 
 ### 初始化 `ansible` 用户（可选，针对新主机或尚未创建 `ansible` 用户的节点）
 
+`playbooks/init_ansible_user.yml` 不再默认匹配 `all`，必须显式传入 `-e target_hosts=<主机或组名>`。此外，由于 inventory 全局设置了 `ansible_user: ansible`，首次初始化时必须通过 `-e ansible_user=<已有sudo用户>` 覆盖（`-u` 参数优先级低于 inventory 变量，不会生效）：
+
 ```bash
 cd ansible
-ansible-playbook playbooks/init_ansible_user.yml --limit gvps --check --diff -K
-ansible-playbook playbooks/init_ansible_user.yml --limit gvps -K
+ansible-playbook playbooks/init_ansible_user.yml \
+  -e target_hosts=gvps \
+  -e ansible_user=<已有sudo用户> \
+  --check --diff -K
+ansible-playbook playbooks/init_ansible_user.yml \
+  -e target_hosts=gvps \
+  -e ansible_user=<已有sudo用户> \
+  -K
 ```
 
 默认创建 `ansible` 用户、加入 `sudo` 组、安装 `~/.ssh/id_ed25519_ansible.pub`，并配置 `/etc/sudoers.d/90-ansible-nopasswd`（经 `visudo -cf` 校验）。可通过 `-e ansible_bootstrap_pubkey_file=...` 或 `-e ansible_bootstrap_sudo_nopasswd=false` 覆盖。
@@ -110,7 +118,9 @@ ansible-playbook playbooks/bootstrap.yml --tags warp_proxy \
 
 ## 安全说明
 
-- `security` role 在执行 SSH 加固前会校验目标登录用户的 `~/.ssh/authorized_keys` 存在且非空，并执行 `sshd -t` 校验；失败时自动回滚且不 reload SSH。
+- `security` role 在执行 SSH 加固前会校验目标登录用户的 `~/.ssh/authorized_keys` 存在且非空，写入 `00-hardening.conf` 后依次执行 `sshd -t` 与 `sshd -T` 校验；失败时自动回滚且不 reload SSH。
+- 变更 `security_ssh_port`（非 22）时，UFW 默认同时放行 22 与新端口（`security_ssh_keep_legacy_port: true`）；确认新端口可登录后，再通过 `-e security_ssh_keep_legacy_port=false` 或手动删规则收敛 22 端口。
+- Docker 发布的端口会绕过 UFW。
 - `proxy_cn` role 默认关闭，不修改 `/etc/environment`，不配置透明代理或 TUN。
 - `warp_proxy` role 默认关闭，仅启用 `warp-cli` Proxy 模式并强制校验绑定 `127.0.0.1`、不改变原生 IPv6 默认路由，不使用 Docker 或第三方脚本。
 - 真实清单 `inventory/hosts.yml` 不提交到 Git。

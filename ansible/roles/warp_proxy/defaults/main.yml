@@ -11,7 +11,7 @@ warp_proxy_port: 40000
 # Official Cloudflare APT repository.
 warp_proxy_gpg_url: "https://pkg.cloudflareclient.com/pubkey.gpg"
 warp_proxy_repo_base: "https://pkg.cloudflareclient.com/"
-warp_proxy_keyring_path: "/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg"
+warp_proxy_keyring_path: "/etc/apt/keyrings/cloudflare-warp.asc"
 warp_proxy_apt_list_path: "/etc/apt/sources.list.d/cloudflare-client.list"
 warp_proxy_data_dir: "/var/lib/cloudflare-warp"
 

@@ -166,7 +166,7 @@
         path: /etc/systemd/system/docker.service.d/http-proxy.conf
         state: absent
       when: proxy_cn_state == 'absent'
-      notify: Reload systemd daemon for proxy_cn
+      notify: Restart docker for proxy_cn
 
     - name: Remove APT domain-scoped proxy config
       ansible.builtin.file:

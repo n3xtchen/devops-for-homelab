@@ -38,7 +38,6 @@
   ansible.builtin.getent:
     database: passwd
     key: "{{ security_ssh_check_user }}"
-  register: security_target_passwd
   when: security_ssh_hardening_enabled | bool
 
 - name: Check authorized_keys exists for target SSH user
@@ -74,9 +73,9 @@
         group: root
         mode: "0755"
 
-    - name: Write /etc/ssh/sshd_config.d/99-hardening.conf
+    - name: Write /etc/ssh/sshd_config.d/00-hardening.conf
       ansible.builtin.copy:
-        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        dest: /etc/ssh/sshd_config.d/00-hardening.conf
         content: |
           # Managed by Ansible (role: security)
           PermitRootLogin no
@@ -100,11 +99,39 @@
       when:
         - security_sshd_hardening_cfg is changed
         - not ansible_check_mode
+
+    - name: Inspect effective sshd configuration
+      ansible.builtin.command:
+        cmd: sshd -T
+      register: security_sshd_effective_cfg
+      changed_when: false
+      when:
+        - security_sshd_hardening_cfg is changed
+        - not ansible_check_mode
+
+    - name: Assert effective sshd hardening directives are active
+      ansible.builtin.assert:
+        that:
+          - "'permitrootlogin no' in (security_sshd_effective_cfg.stdout_lines | map('lower') | list)"
+          - "'passwordauthentication no' in (security_sshd_effective_cfg.stdout_lines | map('lower') | list)"
+          - "'kbdinteractiveauthentication no' in (security_sshd_effective_cfg.stdout_lines | map('lower') | list)"
+        fail_msg: >-
+          Effective sshd configuration (sshd -T) does not enforce expected hardening directives.
+          Another drop-in file or main sshd_config may be overriding /etc/ssh/sshd_config.d/00-hardening.conf.
+      when:
+        - security_sshd_hardening_cfg is changed
+        - not ansible_check_mode
+
+    - name: Remove legacy /etc/ssh/sshd_config.d/99-hardening.conf
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/99-hardening.conf
+        state: absent
+      notify: Reload SSH service
   rescue:
-    - name: Restore previous 99-hardening.conf after failed sshd -t
+    - name: Restore previous 00-hardening.conf after failed sshd validation
       ansible.builtin.copy:
         src: "{{ security_sshd_hardening_cfg.backup_file }}"
-        dest: /etc/ssh/sshd_config.d/99-hardening.conf
+        dest: /etc/ssh/sshd_config.d/00-hardening.conf
         remote_src: true
         owner: root
         group: root
@@ -113,9 +140,9 @@
         - security_sshd_hardening_cfg is defined
         - security_sshd_hardening_cfg.backup_file is defined
 
-    - name: Remove invalid 99-hardening.conf when no backup existed
+    - name: Remove invalid 00-hardening.conf when no backup existed
       ansible.builtin.file:
-        path: /etc/ssh/sshd_config.d/99-hardening.conf
+        path: /etc/ssh/sshd_config.d/00-hardening.conf
         state: absent
       when:
         - security_sshd_hardening_cfg is defined
@@ -123,7 +150,7 @@
 
     - name: Abort after rolling back invalid SSH hardening config
       ansible.builtin.fail:
-        msg: "sshd -t failed; rolled back /etc/ssh/sshd_config.d/99-hardening.conf and did not reload SSH."
+        msg: "sshd -t / sshd -T validation failed; rolled back /etc/ssh/sshd_config.d/00-hardening.conf and did not reload SSH."
 
 - name: Ensure UFW package is installed
   ansible.builtin.apt:
@@ -136,6 +163,17 @@
     path: /usr/sbin/ufw
   register: security_ufw_bin
   when: security_ufw_enabled | bool
+
+- name: Allow legacy SSH port 22 in UFW during port migration
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+  when:
+    - security_ufw_enabled | bool
+    - security_ssh_port | int != 22
+    - security_ssh_keep_legacy_port | bool
+    - not ansible_check_mode or security_ufw_bin.stat.exists
 
 - name: Allow SSH port in UFW before enabling firewall
   community.general.ufw:

@@ -1,6 +1,6 @@
 ---
 - name: Initialize ansible user with SSH public key and passwordless sudo
-  hosts: "{{ target_hosts | default('all') }}"
+  hosts: "{{ target_hosts }}"
   become: true
   gather_facts: false
   vars:

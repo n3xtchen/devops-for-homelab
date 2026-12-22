@@ -11,7 +11,6 @@
 
 - name: Compute target APT mirror URI
   ansible.builtin.set_fact:
-    apt_mirror_repo_path: "{{ 'ubuntu-ports' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'ubuntu' }}"
     apt_mirror_uri: "{{ apt_mirror_scheme }}://{{ apt_mirror_host }}/{{ 'ubuntu-ports' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'ubuntu' }}/"
     apt_mirror_uri_regex: 'https?://(([a-z]{2}\.)?(archive|security)\.ubuntu\.com/ubuntu|ports\.ubuntu\.com/ubuntu-ports)/?'
 
