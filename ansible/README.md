@@ -19,8 +19,9 @@ ansible/
     ├── base_system/            # 2. 系统升级、基础 CLI、时区与时间同步、Locale、journald 限制
     ├── system_tuning/          # 3. 可选 Swap、TCP BBR 与基础 sysctl
     ├── security/               # 4. sudo 用户与公钥、SSH 加固、UFW、fail2ban、安全更新
-    ├── proxy_cn/               # 5. 中国大陆环境下按需开启的显式代理配置（默认关闭）
-    └── warp_proxy/             # 6. IPv6-only 主机按需启用的 Cloudflare WARP 本地 SOCKS5（IPv4 出口）
+    ├── docker/                 # 5. 按需安装 Docker Engine + Compose v2（支持国内 APT 源与镜像加速）
+    ├── proxy_cn/               # 6. 中国大陆环境下按需开启的显式代理配置（默认关闭）
+    └── warp_proxy/             # 7. IPv6-only 主机按需启用的 Cloudflare WARP 本地 SOCKS5（IPv4 出口）
 ```
 
 ## 快速开始
@@ -87,6 +88,21 @@ ansible-playbook playbooks/init_ansible_user.yml \
 # 仅执行安全加固
 ansible-playbook playbooks/bootstrap.yml --tags security -K
 
+# 仅安装 Docker + Compose v2（国内主机默认复用 apt_mirror 国内源，可按需传入 registry-mirrors）
+ansible-playbook playbooks/bootstrap.yml --tags docker \
+  --limit <target-host> \
+  -e docker_enabled=true \
+  -e '{"docker_registry_mirrors":["https://docker.m.daocloud.io"]}' \
+  -K
+
+# 安装 Docker 并叠加 proxy_cn（为 ghcr.io / gcr.io / quay.io 等非 Docker Hub 镜像走 HTTP 代理）
+ansible-playbook playbooks/bootstrap.yml --tags docker,proxy_cn \
+  --limit <target-host> \
+  -e docker_enabled=true \
+  -e proxy_cn_enabled=true \
+  -e proxy_cn_http_url=http://127.0.0.1:7890 \
+  -K
+
 # 仅执行按需代理配置
 ansible-playbook playbooks/bootstrap.yml --tags proxy_cn \
   -e proxy_cn_enabled=true \
@@ -121,6 +137,8 @@ ansible-playbook playbooks/bootstrap.yml --tags warp_proxy \
 - `security` role 在执行 SSH 加固前会校验目标登录用户的 `~/.ssh/authorized_keys` 存在且非空，写入 `00-hardening.conf` 后依次执行 `sshd -t` 与 `sshd -T` 校验；失败时自动回滚且不 reload SSH。
 - 变更 `security_ssh_port`（非 22）时，UFW 默认同时放行 22 与新端口（`security_ssh_keep_legacy_port: true`）；确认新端口可登录后，再通过 `-e security_ssh_keep_legacy_port=false` 或手动删规则收敛 22 端口。
 - Docker 发布的端口会绕过 UFW。
+- `docker` role 默认关闭，启用时自动跟随 `apt_mirror_enabled` 选择国内镜像或官方 Docker CE APT 源；`registry-mirrors` 默认留空（公共镜像站波动较大，建议按主机填写已验证或自建的加速源），如需拉取 `ghcr.io`/`gcr.io`/`quay.io` 等非 Docker Hub 镜像，请配合 `proxy_cn` 使用（`docker` 排在 `proxy_cn` 之前执行，由 `proxy_cn` 统一管理 `docker.service.d/http-proxy.conf`）。
+- 将用户加入 `docker_users`（`docker` 用户组）等价于授予 root 权限，请按最小权限原则配置。
 - `proxy_cn` role 默认关闭，不修改 `/etc/environment`，不配置透明代理或 TUN。
 - `warp_proxy` role 默认关闭，仅启用 `warp-cli` Proxy 模式并强制校验绑定 `127.0.0.1`、不改变原生 IPv6 默认路由，不使用 Docker 或第三方脚本。如需向 Docker 网桥容器暴露 SOCKS5，可显式开启 `warp_proxy_docker_bridge_enabled: true` 并配置 RFC1918 私网 `warp_proxy_docker_bridge_ip`（通过系统自带 `systemd-socket-proxyd` 按需转发）；启用 UFW 时建议同时设置 `warp_proxy_docker_bridge_subnet` 以最小范围放行入站流量，且关闭/回滚时若需自动清理对应 UFW 规则应保留这两个变量。
 - 真实清单 `inventory/hosts.yml` 不提交到 Git。

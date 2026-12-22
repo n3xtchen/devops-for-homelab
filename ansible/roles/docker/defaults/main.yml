@@ -1,0 +1,45 @@
+---
+docker_enabled: false
+
+# APT repository settings (Ubuntu 22.04 / 24.04).
+# Defaults to following apt_mirror_enabled so CN hosts use domestic mirrors
+# while overseas hosts (e.g. prod_web) use download.docker.com automatically.
+docker_apt_use_cn_mirror: "{{ apt_mirror_enabled | default(true) | bool }}"
+docker_apt_mirror_scheme: "{{ apt_mirror_scheme | default('https') }}"
+docker_apt_mirror_host: "{{ apt_mirror_host | default('mirrors.tuna.tsinghua.edu.cn') }}"
+docker_apt_mirror_path: "docker-ce/linux/ubuntu"
+docker_apt_official_url: "https://download.docker.com/linux/ubuntu"
+docker_apt_keyring_path: "/etc/apt/keyrings/docker.asc"
+docker_apt_source_path: "/etc/apt/sources.list.d/docker.list"
+
+# Optional removal of conflicting distro packages (off by default to avoid disruption).
+docker_remove_conflicting_packages: false
+docker_conflicting_packages:
+  - docker.io
+  - docker-doc
+  - docker-compose
+  - docker-compose-v2
+  - podman-docker
+  - containerd
+  - runc
+
+# Docker Engine + Compose v2 packages.
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# Daemon configuration (/etc/docker/daemon.json).
+# Public Docker Hub mirrors in China change frequently; configure verified
+# mirrors per host or group (e.g. self-hosted registry cache or cloud mirror).
+docker_registry_mirrors: []
+docker_log_driver: "json-file"
+docker_log_max_size: "100m"
+docker_log_max_file: "3"
+docker_live_restore: false
+docker_daemon_extra_config: {}
+
+# Non-root users to add to the docker group (note: root-equivalent privilege).
+docker_users: []

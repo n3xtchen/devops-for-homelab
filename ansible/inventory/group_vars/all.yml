@@ -36,6 +36,17 @@ apt_mirror_preserve_cloud_init: true
 # security_unattended_upgrades_enabled: true
 # security_unattended_auto_reboot: false
 
+# docker (opt-in only; Docker Engine + Compose v2 with CN APT/registry mirror support)
+# docker_enabled: false
+# docker_apt_use_cn_mirror: true         # Defaults to apt_mirror_enabled
+# docker_apt_mirror_host: mirrors.tuna.tsinghua.edu.cn
+# docker_registry_mirrors:               # Configure verified mirrors for Docker Hub in CN
+#   - https://docker.m.daocloud.io
+# docker_log_max_size: 100m
+# docker_log_max_file: "3"
+# docker_live_restore: false
+# docker_users: []                       # Warning: docker group is root-equivalent
+
 # proxy_cn (opt-in only; disabled by default)
 # proxy_cn_enabled: false
 # proxy_cn_state: present

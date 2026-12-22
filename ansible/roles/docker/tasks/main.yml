@@ -1,0 +1,141 @@
+---
+- name: Skip docker role when disabled
+  ansible.builtin.debug:
+    msg: "docker_enabled is false; skipping docker role."
+  when: not (docker_enabled | bool)
+
+- name: Install and configure Docker Engine and Compose v2
+  when: docker_enabled | bool
+  block:
+    - name: Validate OS and docker role parameters
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - docker_apt_mirror_scheme in ['http', 'https']
+          - docker_apt_mirror_host is match('^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?(:[0-9]{1,5})?$')
+          - docker_apt_mirror_path is match('^[a-zA-Z0-9._/-]+$')
+          - docker_apt_official_url is match('^https?://[A-Za-z0-9._:/-]+$')
+          - docker_daemon_extra_config is mapping
+        fail_msg: >-
+          Invalid OS or docker settings: distribution={{ ansible_facts['distribution'] }},
+          scheme={{ docker_apt_mirror_scheme }}, host={{ docker_apt_mirror_host }}.
+
+    - name: Validate docker_registry_mirrors URLs
+      ansible.builtin.assert:
+        that:
+          - item is match('^https?://[A-Za-z0-9._:\\[\\]-]+(:[0-9]{1,5})?(/.*)?$')
+        fail_msg: "Invalid registry mirror URL in docker_registry_mirrors: '{{ item }}'."
+      loop: "{{ docker_registry_mirrors }}"
+
+    - name: Compute Docker APT repository URL and dpkg architecture
+      ansible.builtin.set_fact:
+        docker_apt_base_url: >-
+          {{
+            (docker_apt_mirror_scheme ~ '://' ~ docker_apt_mirror_host ~ '/' ~ docker_apt_mirror_path)
+            if (docker_apt_use_cn_mirror | bool)
+            else docker_apt_official_url
+          }}
+        docker_dpkg_arch: >-
+          {{
+            'arm64' if ansible_facts['architecture'] in ['aarch64', 'arm64']
+            else ('armhf' if ansible_facts['architecture'] in ['armv7l', 'armhf'] else 'amd64')
+          }}
+
+    - name: Optionally remove conflicting distro Docker packages
+      ansible.builtin.apt:
+        name: "{{ docker_conflicting_packages }}"
+        state: absent
+      when: docker_remove_conflicting_packages | bool
+
+    - name: Install prerequisite packages for Docker APT repository
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+        state: present
+        update_cache: false
+
+    - name: Ensure /etc/apt/keyrings directory exists
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Download Docker APT GPG key
+      ansible.builtin.get_url:
+        url: "{{ docker_apt_base_url }}/gpg"
+        dest: "{{ docker_apt_keyring_path }}"
+        owner: root
+        group: root
+        mode: "0644"
+        force: false
+      register: docker_gpg_result
+
+    - name: Configure Docker APT repository
+      ansible.builtin.copy:
+        dest: "{{ docker_apt_source_path }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          deb [arch={{ docker_dpkg_arch }} signed-by={{ docker_apt_keyring_path }}] {{ docker_apt_base_url }} {{ ansible_facts['distribution_release'] }} stable
+      register: docker_apt_source_result
+
+    - name: Refresh APT cache after Docker repository change
+      ansible.builtin.apt:
+        update_cache: true
+      when:
+        - docker_gpg_result is changed or docker_apt_source_result is changed
+        - not ansible_check_mode
+
+    - name: Install Docker Engine and Compose v2 packages
+      ansible.builtin.apt:
+        name: "{{ docker_packages }}"
+        state: present
+      when: not ansible_check_mode
+
+    - name: Ensure /etc/docker directory exists
+      ansible.builtin.file:
+        path: /etc/docker
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Configure Docker daemon (/etc/docker/daemon.json)
+      ansible.builtin.template:
+        src: daemon.json.j2
+        dest: /etc/docker/daemon.json
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart docker
+
+    - name: Ensure docker service is enabled and started
+      ansible.builtin.systemd:
+        name: docker
+        enabled: true
+        state: started
+      when: not ansible_check_mode
+
+    - name: Add configured users to docker group
+      ansible.builtin.user:
+        name: "{{ item }}"
+        groups: docker
+        append: true
+      loop: "{{ docker_users }}"
+      when:
+        - docker_users | length > 0
+        - not ansible_check_mode
+
+    - name: Print Docker verification commands and proxy tips
+      ansible.builtin.debug:
+        msg:
+          - "Docker role finished. Verify on target host:"
+          - "  docker --version && docker compose version"
+          - "  docker info | grep -E 'Registry Mirrors|Proxy'"
+          - >-
+            For non-Docker-Hub registries (ghcr.io/gcr.io/quay.io) in CN, enable proxy_cn
+            so docker.service.d/http-proxy.conf is managed cleanly alongside daemon.json.

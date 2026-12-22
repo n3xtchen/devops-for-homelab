@@ -16,6 +16,10 @@
     - role: security
       tags:
         - security
+    - role: docker
+      when: docker_enabled | default(false) | bool
+      tags:
+        - docker
     - role: proxy_cn
       tags:
         - proxy_cn
