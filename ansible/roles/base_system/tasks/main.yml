@@ -41,18 +41,25 @@
     name: "{{ base_system_hostname }}"
   when: base_system_hostname | length > 0
 
+- name: Build list of locales to generate
+  ansible.builtin.set_fact:
+    base_system_locales_to_generate: >-
+      {{ (([base_system_locale] if (base_system_locale | length > 0) else [])
+          + (base_system_extra_locales | default([]))) | unique }}
+
 - name: Check whether /etc/locale.gen exists
   ansible.builtin.stat:
     path: /etc/locale.gen
   register: base_system_locale_gen_stat
-  when: base_system_locale | length > 0
+  when: base_system_locales_to_generate | length > 0
 
-- name: Ensure configured locale is generated
+- name: Ensure configured locales are generated
   community.general.locale_gen:
-    name: "{{ base_system_locale }}"
+    name: "{{ item }}"
     state: present
+  loop: "{{ base_system_locales_to_generate }}"
   when:
-    - base_system_locale | length > 0
+    - base_system_locales_to_generate | length > 0
     - not ansible_check_mode or base_system_locale_gen_stat.stat.exists
 
 - name: Ensure journald drop-in directory exists
