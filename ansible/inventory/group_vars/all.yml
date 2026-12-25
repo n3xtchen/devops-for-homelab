@@ -1,6 +1,7 @@
 ---
 # Global defaults shared across all hosts (fail-safe: opt-in only).
 # Put network-region settings in group_vars/region_cn.yml or region_global.yml,
+# hardware settings in group_vars/hw_laptop.yml,
 # IPv6-only egress settings in group_vars/net_ipv6_only.yml,
 # and host-purpose settings in group_vars/<role>.yml.
 
@@ -31,6 +32,9 @@ monitoring_agent_enabled: false
 # system_tuning_swappiness: 10
 # system_tuning_enable_bbr: true
 # system_tuning_somaxconn: 4096
+# system_tuning_disable_sleep: false       # Laptop servers: ignore lid close + mask sleep targets
+# system_tuning_ignore_lid_switch: true
+# system_tuning_consoleblank_seconds: 0    # Set e.g. 60 to blank console screen via GRUB
 
 # security
 # security_admin_user: ""

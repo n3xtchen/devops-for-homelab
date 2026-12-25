@@ -14,6 +14,7 @@ ansible/
 │       ├── all.yml             # 全局 fail-safe 默认变量（全部 opt-in 关闭）
 │       ├── region_cn.yml       # 中国大陆区域配置（国内 APT 源、Asia/Shanghai）
 │       ├── region_global.yml   # 海外区域配置（官方源、UTC、禁用 CN 代理）
+│       ├── hw_laptop.yml       # 笔记本服务器硬件组（禁休眠、控制台息屏）
 │       ├── net_ipv6_only.yml   # IPv6-only 出口能力组（默认不启用 warp_proxy）
 │       └── prod_web.yml        # 生产 Web 用途组变量
 ├── playbooks/

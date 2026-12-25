@@ -1,6 +1,6 @@
 ---
 - name: Bootstrap Ubuntu homelab and production web hosts
-  hosts: ubuntu_servers:prod_web
+  hosts: linux_servers
   become: true
   pre_tasks:
     - name: Assert each host belongs to exactly one region group

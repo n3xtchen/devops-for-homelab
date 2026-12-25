@@ -4,16 +4,14 @@ all:
   vars:
     ansible_user: ansible
   children:
-    # Host purpose groups
-    ubuntu_servers:
+    # Baseline group (all Linux hosts)
+    linux_servers:
       hosts:
         lab-01:
           ansible_host: 10.0.0.57
         # lab-02:
         #   ansible_host: 10.0.0.58
         #   apt_mirror_host: mirrors.aliyun.com
-    prod_web:
-      hosts:
         web-01:
           ansible_host: "2001:db8::1"
           ansible_port: 22
@@ -23,6 +21,11 @@ all:
           # Optional SOCKS5 proxy and IPv6-only SSH settings:
           # ansible_ssh_common_args: '-o AddressFamily=inet6 -o ProxyCommand="nc -X 5 -x 127.0.0.1:7890 %h %p"'
 
+    # Host purpose groups
+    prod_web:
+      hosts:
+        web-01:
+
     # Network region groups (required, mutually exclusive per host)
     region_cn:
       hosts:
@@ -30,6 +33,11 @@ all:
     region_global:
       hosts:
         web-01:
+
+    # Hardware dimension groups
+    hw_laptop:
+      hosts:
+        lab-01:
 
     # Optional egress capability groups (warp_proxy stays opt-in by default)
     net_ipv6_only:

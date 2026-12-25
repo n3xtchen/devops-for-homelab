@@ -1,0 +1,4 @@
+---
+# Laptop-based servers (hardware dimension).
+system_tuning_disable_sleep: true
+system_tuning_consoleblank_seconds: 60
