@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Managed by Ansible (role: monitoring_agent)
+set -euo pipefail
+
+OUT_DIR="{{ monitoring_agent_textfile_dir }}"
+OUT_FILE="${OUT_DIR}/nvme_smart.prom"
+TMP_FILE="$(mktemp "${OUT_DIR}/nvme_smart.prom.XXXXXX")"
+trap 'rm -f "$TMP_FILE"' EXIT
+
+install -d -m 0755 "$OUT_DIR"
+
+{% if monitoring_agent_nvme_devices | length > 0 %}
+DEVICES=({% for dev in monitoring_agent_nvme_devices %}"{{ dev }}" {% endfor %})
+{% else %}
+mapfile -t DEVICES < <(find /dev -maxdepth 1 -regextype posix-extended -regex '/dev/nvme[0-9]+' | sort)
+{% endif %}
+
+cat <<'EOF' > "$TMP_FILE"
+# HELP nvme_smart_critical_warning NVMe SMART critical warning bitmask.
+# TYPE nvme_smart_critical_warning gauge
+# HELP nvme_smart_temperature_celsius NVMe composite temperature in Celsius.
+# TYPE nvme_smart_temperature_celsius gauge
+# HELP nvme_smart_available_spare_percent NVMe available spare capacity percentage.
+# TYPE nvme_smart_available_spare_percent gauge
+# HELP nvme_smart_available_spare_threshold_percent NVMe available spare threshold percentage.
+# TYPE nvme_smart_available_spare_threshold_percent gauge
+# HELP nvme_smart_percentage_used NVMe vendor-specific estimate of endurance used percentage.
+# TYPE nvme_smart_percentage_used gauge
+# HELP nvme_smart_data_units_read_total Total 512000-byte data units read.
+# TYPE nvme_smart_data_units_read_total counter
+# HELP nvme_smart_data_units_written_total Total 512000-byte data units written.
+# TYPE nvme_smart_data_units_written_total counter
+# HELP nvme_smart_power_cycles_total Total power cycles.
+# TYPE nvme_smart_power_cycles_total counter
+# HELP nvme_smart_power_on_hours_total Total power-on hours.
+# TYPE nvme_smart_power_on_hours_total counter
+# HELP nvme_smart_unsafe_shutdowns_total Total unsafe shutdowns.
+# TYPE nvme_smart_unsafe_shutdowns_total counter
+# HELP nvme_smart_media_errors_total Total media and data integrity errors.
+# TYPE nvme_smart_media_errors_total counter
+# HELP nvme_smart_num_err_log_entries_total Total error information log entries.
+# TYPE nvme_smart_num_err_log_entries_total counter
+EOF
+
+for dev in "${DEVICES[@]}"; do
+  [ -e "$dev" ] || continue
+  name="$(basename "$dev")"
+  json="$(nvme smart-log -o json "$dev")"
+  jq -r --arg dev "$name" '
+    def ctemp($t): if $t > 150 then ($t - 273) else $t end;
+    [
+      "nvme_smart_critical_warning{device=\"\($dev)\"} \(.critical_warning // 0)",
+      "nvme_smart_temperature_celsius{device=\"\($dev)\"} \(ctemp(.temperature // 0))",
+      "nvme_smart_available_spare_percent{device=\"\($dev)\"} \(.avail_spare // 0)",
+      "nvme_smart_available_spare_threshold_percent{device=\"\($dev)\"} \(.spare_thresh // 0)",
+      "nvme_smart_percentage_used{device=\"\($dev)\"} \(.percent_used // 0)",
+      "nvme_smart_data_units_read_total{device=\"\($dev)\"} \(.data_units_read // 0)",
+      "nvme_smart_data_units_written_total{device=\"\($dev)\"} \(.data_units_written // 0)",
+      "nvme_smart_power_cycles_total{device=\"\($dev)\"} \(.power_cycles // 0)",
+      "nvme_smart_power_on_hours_total{device=\"\($dev)\"} \(.power_on_hours // 0)",
+      "nvme_smart_unsafe_shutdowns_total{device=\"\($dev)\"} \(.unsafe_shutdowns // 0)",
+      "nvme_smart_media_errors_total{device=\"\($dev)\"} \(.media_errors // 0)",
+      "nvme_smart_num_err_log_entries_total{device=\"\($dev)\"} \(.num_err_log_entries // 0)"
+    ] | .[]
+  ' <<< "$json" >> "$TMP_FILE"
+done
+
+chmod 0644 "$TMP_FILE"
+mv "$TMP_FILE" "$OUT_FILE"

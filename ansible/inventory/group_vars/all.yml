@@ -8,6 +8,7 @@
 apt_mirror_enabled: false
 proxy_cn_enabled: false
 warp_proxy_enabled: false
+monitoring_agent_enabled: false
 
 # apt_mirror (active only when apt_mirror_enabled is true)
 # apt_mirror_host: mirrors.aliyun.com
@@ -79,3 +80,12 @@ warp_proxy_enabled: false
 # warp_proxy_docker_proxy_port: 40000
 # warp_proxy_docker_proxy_unit: "warp-docker-proxy"
 # warp_proxy_docker_proxy_idle_timeout: "5m"
+
+# monitoring_agent (opt-in only; systemd prometheus-node-exporter + optional NVMe SMART textfile collector)
+# monitoring_agent_enabled: false
+# monitoring_agent_state: present
+# monitoring_agent_listen_address: "127.0.0.1:9100"
+# monitoring_agent_textfile_dir: "/run/prometheus-node-exporter/textfile"
+# monitoring_agent_nvme_enabled: false
+# monitoring_agent_nvme_devices: []
+# monitoring_agent_nvme_interval: "5min"

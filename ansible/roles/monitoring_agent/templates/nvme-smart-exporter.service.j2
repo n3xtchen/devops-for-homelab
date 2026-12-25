@@ -1,0 +1,8 @@
+# Managed by Ansible (role: monitoring_agent)
+[Unit]
+Description=Export NVMe SMART metrics for prometheus-node-exporter
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart={{ monitoring_agent_nvme_script_path }}

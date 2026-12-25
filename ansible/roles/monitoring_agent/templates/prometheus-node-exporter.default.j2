@@ -1,0 +1,2 @@
+# Managed by Ansible (role: monitoring_agent)
+ARGS="--web.listen-address={{ monitoring_agent_listen_address }} --collector.textfile.directory={{ monitoring_agent_textfile_dir }}{% for arg in monitoring_agent_extra_args %} {{ arg }}{% endfor %}"

@@ -1,0 +1,12 @@
+# Managed by Ansible (role: monitoring_agent)
+[Unit]
+Description=Periodically export NVMe SMART metrics for prometheus-node-exporter
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ monitoring_agent_nvme_interval }}
+RandomizedDelaySec=15s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

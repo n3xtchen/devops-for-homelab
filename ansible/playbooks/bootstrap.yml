@@ -23,6 +23,8 @@
           docker_cn_apt={{ docker_apt_use_cn_mirror | default(apt_mirror_enabled | default(false)) | bool }}
           proxy_cn={{ proxy_cn_enabled | default(false) | bool }}
           warp_proxy={{ warp_proxy_enabled | default(false) | bool }}
+          monitoring_agent={{ monitoring_agent_enabled | default(false) | bool }}
+          (nvme={{ monitoring_agent_nvme_enabled | default(false) | bool }})
       tags:
         - always
 
@@ -51,3 +53,7 @@
       when: warp_proxy_enabled | default(false) | bool
       tags:
         - warp_proxy
+    - role: monitoring_agent
+      when: monitoring_agent_enabled | default(false) | bool
+      tags:
+        - monitoring_agent

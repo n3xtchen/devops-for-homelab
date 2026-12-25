@@ -1,0 +1,123 @@
+---
+- name: Install prometheus-node-exporter
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install NVMe SMART collector dependencies
+  ansible.builtin.apt:
+    name:
+      - nvme-cli
+      - jq
+    state: present
+  when: monitoring_agent_nvme_enabled | bool
+
+- name: Ensure textfile collector directory exists on tmpfs
+  ansible.builtin.file:
+    path: "{{ monitoring_agent_textfile_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Ensure prometheus-node-exporter systemd drop-in directory exists
+  ansible.builtin.file:
+    path: "{{ monitoring_agent_systemd_unit_dir }}/prometheus-node-exporter.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure prometheus-node-exporter runtime tmpfs directory
+  ansible.builtin.template:
+    src: prometheus-node-exporter-override.conf.j2
+    dest: "{{ monitoring_agent_systemd_unit_dir }}/prometheus-node-exporter.service.d/10-runtime-dir.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart prometheus-node-exporter
+
+- name: Configure prometheus-node-exporter defaults
+  ansible.builtin.template:
+    src: prometheus-node-exporter.default.j2
+    dest: /etc/default/prometheus-node-exporter
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart prometheus-node-exporter
+
+- name: Deploy NVMe SMART exporter script and systemd units
+  when: monitoring_agent_nvme_enabled | bool
+  block:
+    - name: Install NVMe SMART export script
+      ansible.builtin.template:
+        src: export-nvme-smart.sh.j2
+        dest: "{{ monitoring_agent_nvme_script_path }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install NVMe SMART exporter systemd service
+      ansible.builtin.template:
+        src: nvme-smart-exporter.service.j2
+        dest: "{{ monitoring_agent_systemd_unit_dir }}/{{ monitoring_agent_nvme_unit }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Install NVMe SMART exporter systemd timer
+      ansible.builtin.template:
+        src: nvme-smart-exporter.timer.j2
+        dest: "{{ monitoring_agent_systemd_unit_dir }}/{{ monitoring_agent_nvme_unit }}.timer"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload systemd
+
+- name: Remove NVMe SMART exporter when disabled on host
+  when: not (monitoring_agent_nvme_enabled | bool)
+  block:
+    - name: Stop and disable NVMe SMART exporter timer if present
+      ansible.builtin.systemd_service:
+        name: "{{ monitoring_agent_nvme_unit }}.timer"
+        enabled: false
+        state: stopped
+      failed_when: false
+
+    - name: Remove NVMe SMART exporter files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ monitoring_agent_systemd_unit_dir }}/{{ monitoring_agent_nvme_unit }}.timer"
+        - "{{ monitoring_agent_systemd_unit_dir }}/{{ monitoring_agent_nvme_unit }}.service"
+        - "{{ monitoring_agent_nvme_script_path }}"
+        - "{{ monitoring_agent_textfile_dir }}/nvme_smart.prom"
+      notify: Reload systemd
+
+- name: Flush handlers before enabling monitoring services
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start prometheus-node-exporter
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    enabled: true
+    state: started
+
+- name: Enable and start NVMe SMART exporter timer
+  ansible.builtin.systemd_service:
+    name: "{{ monitoring_agent_nvme_unit }}.timer"
+    enabled: true
+    state: started
+  when: monitoring_agent_nvme_enabled | bool
+
+- name: Run NVMe SMART exporter once immediately
+  ansible.builtin.command: "{{ monitoring_agent_nvme_script_path }}"
+  changed_when: false
+  when:
+    - monitoring_agent_nvme_enabled | bool
+    - not ansible_check_mode

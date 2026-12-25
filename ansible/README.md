@@ -26,7 +26,8 @@ ansible/
     ├── security/               # 4. sudo 用户与公钥、SSH 加固、UFW、fail2ban、安全更新
     ├── docker/                 # 5. 按需安装 Docker Engine + Compose v2（支持国内 APT 源与镜像加速）
     ├── proxy_cn/               # 6. 中国大陆环境下按需开启的显式代理配置（默认关闭）
-    └── warp_proxy/             # 7. IPv6-only 主机按需启用的 Cloudflare WARP 本地 SOCKS5（IPv4 出口）
+    ├── warp_proxy/             # 7. IPv6-only 主机按需启用的 Cloudflare WARP 本地 SOCKS5（IPv4 出口）
+    └── monitoring_agent/       # 8. 按需启用的 systemd node_exporter 与可选 NVMe SMART 采集器
 ```
 
 ## 快速开始
@@ -137,6 +138,18 @@ ansible-playbook playbooks/bootstrap.yml --tags warp_proxy \
   -e warp_proxy_enabled=true \
   -e warp_proxy_state=absent \
   -K
+
+# 部署 systemd 版 node_exporter（默认仅监听 127.0.0.1:9100；物理 NVMe 主机可叠加开启 SMART 采集）
+ansible-playbook playbooks/bootstrap.yml --tags monitoring_agent \
+  --limit <target-host> \
+  -e monitoring_agent_enabled=true \
+  -e monitoring_agent_nvme_enabled=true
+
+# 回滚并移除 monitoring_agent
+ansible-playbook playbooks/bootstrap.yml --tags monitoring_agent \
+  --limit <target-host> \
+  -e monitoring_agent_enabled=true \
+  -e monitoring_agent_state=absent
 ```
 
 ## 安全说明
@@ -148,4 +161,5 @@ ansible-playbook playbooks/bootstrap.yml --tags warp_proxy \
 - 将用户加入 `docker_users`（`docker` 用户组）等价于授予 root 权限，请按最小权限原则配置。
 - `proxy_cn` role 默认关闭，不修改 `/etc/environment`，不配置透明代理或 TUN。
 - `warp_proxy` role 默认关闭，仅启用 `warp-cli` Proxy 模式并强制校验绑定 `127.0.0.1`、不改变原生 IPv6 默认路由，不使用 Docker 或第三方脚本。如需向 Docker 网桥容器暴露 SOCKS5，可显式开启 `warp_proxy_docker_bridge_enabled: true` 并配置 RFC1918 私网 `warp_proxy_docker_bridge_ip`（通过系统自带 `systemd-socket-proxyd` 按需转发）；启用 UFW 时建议同时设置 `warp_proxy_docker_bridge_subnet` 以最小范围放行入站流量，且关闭/回滚时若需自动清理对应 UFW 规则应保留这两个变量。
+- `monitoring_agent` role 默认关闭，通过 systemd 管理 `prometheus-node-exporter`（`install_recommends: false`），默认仅监听 `127.0.0.1:9100`；textfile 指标目录放在 `/run/prometheus-node-exporter/textfile`（`tmpfs` 内存盘），避免定时写盘消耗 SSD 寿命。
 - 真实清单 `inventory/hosts.yml` 不提交到 Git。

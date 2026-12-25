@@ -1,0 +1,22 @@
+---
+# Opt-in monitoring agent (systemd prometheus-node-exporter + optional NVMe SMART textfile collector).
+monitoring_agent_enabled: false
+monitoring_agent_state: present
+
+# Listen strictly on loopback by default so public hosts (e.g. gvps) never expose :9100 accidentally.
+# Override per-host (e.g. "10.0.0.13:9100") when scraping over a trusted LAN or VPN.
+monitoring_agent_listen_address: "127.0.0.1:9100"
+
+# Store textfile collector metrics in tmpfs (/run) to avoid periodic SSD writes.
+monitoring_agent_textfile_dir: "/run/prometheus-node-exporter/textfile"
+
+# Additional flags passed to prometheus-node-exporter ARGS.
+monitoring_agent_extra_args: []
+
+# Optional NVMe SMART collector via nvme-cli + systemd timer (enable only on hosts with physical NVMe SSDs).
+monitoring_agent_nvme_enabled: false
+monitoring_agent_nvme_devices: []
+monitoring_agent_nvme_interval: "5min"
+monitoring_agent_nvme_script_path: "/usr/local/bin/export-nvme-smart.sh"
+monitoring_agent_nvme_unit: "nvme-smart-exporter"
+monitoring_agent_systemd_unit_dir: "/etc/systemd/system"
