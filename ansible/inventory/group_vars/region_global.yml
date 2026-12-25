@@ -1,0 +1,8 @@
+---
+# Overseas / global hosts (network region dimension).
+
+apt_mirror_enabled: false
+proxy_cn_enabled: false
+docker_registry_mirrors: []
+
+base_system_timezone: UTC

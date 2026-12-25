@@ -1,0 +1,13 @@
+---
+# Mainland China hosts (network region dimension).
+
+apt_mirror_enabled: true
+apt_mirror_host: mirrors.aliyun.com
+apt_mirror_scheme: https
+apt_mirror_preserve_cloud_init: true
+
+base_system_timezone: Asia/Shanghai
+
+# Add verified Docker Hub registry mirrors per host or here when needed.
+# docker_registry_mirrors:
+#   - https://docker.m.daocloud.io

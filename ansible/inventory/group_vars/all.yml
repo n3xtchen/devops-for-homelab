@@ -1,16 +1,26 @@
 ---
-# Global defaults shared across hosts (override per group or host in hosts.yml as needed).
+# Global defaults shared across all hosts (fail-safe: opt-in only).
+# Put network-region settings in group_vars/region_cn.yml or region_global.yml,
+# IPv6-only egress settings in group_vars/net_ipv6_only.yml,
+# and host-purpose settings in group_vars/<role>.yml.
 
-# apt_mirror
-apt_mirror_host: mirrors.tuna.tsinghua.edu.cn
-apt_mirror_scheme: https
-apt_mirror_preserve_cloud_init: true
+# Opt-in switches (all default to false so unclassified hosts stay on official upstream defaults).
+apt_mirror_enabled: false
+proxy_cn_enabled: false
+warp_proxy_enabled: false
+
+# apt_mirror (active only when apt_mirror_enabled is true)
+# apt_mirror_host: mirrors.aliyun.com
+# apt_mirror_scheme: https
+# apt_mirror_preserve_cloud_init: true
 
 # base_system
 # base_system_upgrade: true
-# base_system_timezone: Asia/Shanghai
+# base_system_timezone: UTC
 # base_system_hostname: ""
 # base_system_locale: en_US.UTF-8
+# base_system_extra_locales:
+#   - zh_CN.UTF-8
 # base_system_journal_max_use: 500M
 # base_system_journal_max_retention: 14day
 
@@ -36,12 +46,11 @@ apt_mirror_preserve_cloud_init: true
 # security_unattended_upgrades_enabled: true
 # security_unattended_auto_reboot: false
 
-# docker (opt-in only; Docker Engine + Compose v2 with CN APT/registry mirror support)
+# docker (opt-in only; Docker Engine + Compose v2)
 # docker_enabled: false
-# docker_apt_use_cn_mirror: true         # Defaults to apt_mirror_enabled
-# docker_apt_mirror_host: mirrors.tuna.tsinghua.edu.cn
-# docker_registry_mirrors:               # Configure verified mirrors for Docker Hub in CN
-#   - https://docker.m.daocloud.io
+# docker_apt_use_cn_mirror: false        # Defaults to apt_mirror_enabled
+# docker_apt_mirror_host: mirrors.aliyun.com
+# docker_registry_mirrors: []            # Configure verified mirrors per region/host
 # docker_log_max_size: 100m
 # docker_log_max_file: "3"
 # docker_live_restore: false

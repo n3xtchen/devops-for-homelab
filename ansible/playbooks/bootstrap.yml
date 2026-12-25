@@ -2,9 +2,33 @@
 - name: Bootstrap Ubuntu homelab and production web hosts
   hosts: ubuntu_servers:prod_web
   become: true
+  pre_tasks:
+    - name: Assert each host belongs to exactly one region group
+      ansible.builtin.assert:
+        that:
+          - ('region_cn' in group_names) != ('region_global' in group_names)
+        fail_msg: >-
+          Host {{ inventory_hostname }} must belong to exactly one of
+          [region_cn, region_global]. Current groups: {{ group_names }}
+      tags:
+        - always
+
+    - name: Show effective region, mirror, and egress plan
+      ansible.builtin.debug:
+        msg: >-
+          host={{ inventory_hostname }}
+          groups={{ group_names }}
+          apt_mirror={{ apt_mirror_enabled | default(false) | bool }}
+          ({{ apt_mirror_host | default('official') if (apt_mirror_enabled | default(false) | bool) else 'official' }})
+          docker_cn_apt={{ docker_apt_use_cn_mirror | default(apt_mirror_enabled | default(false)) | bool }}
+          proxy_cn={{ proxy_cn_enabled | default(false) | bool }}
+          warp_proxy={{ warp_proxy_enabled | default(false) | bool }}
+      tags:
+        - always
+
   roles:
     - role: apt_mirror
-      when: apt_mirror_enabled | default(true) | bool
+      when: apt_mirror_enabled | default(false) | bool
       tags:
         - apt_mirror
     - role: base_system

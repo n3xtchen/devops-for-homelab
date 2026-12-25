@@ -1,0 +1,7 @@
+---
+# IPv6-only hosts that may need Cloudflare WARP local SOCKS5 for IPv4 egress.
+# Opt-in only: keep false by default and enable per run (-e warp_proxy_enabled=true)
+# or per host when IPv4 egress is actually needed.
+# Host-specific settings (e.g. warp_proxy_docker_bridge_ip) belong in hosts.yml.
+
+warp_proxy_enabled: false

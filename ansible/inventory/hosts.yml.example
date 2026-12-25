@@ -4,6 +4,7 @@ all:
   vars:
     ansible_user: ansible
   children:
+    # Host purpose groups
     ubuntu_servers:
       hosts:
         lab-01:
@@ -21,3 +22,16 @@ all:
           # ansible_ssh_common_args: "-o IdentityAgent=none"
           # Optional SOCKS5 proxy and IPv6-only SSH settings:
           # ansible_ssh_common_args: '-o AddressFamily=inet6 -o ProxyCommand="nc -X 5 -x 127.0.0.1:7890 %h %p"'
+
+    # Network region groups (required, mutually exclusive per host)
+    region_cn:
+      hosts:
+        lab-01:
+    region_global:
+      hosts:
+        web-01:
+
+    # Optional egress capability groups (warp_proxy stays opt-in by default)
+    net_ipv6_only:
+      hosts:
+        web-01:

@@ -1,5 +1,5 @@
 ---
-apt_mirror_host: mirrors.tuna.tsinghua.edu.cn
+apt_mirror_host: mirrors.aliyun.com
 apt_mirror_scheme: https
 apt_mirror_preserve_cloud_init: true
 apt_mirror_backup: true

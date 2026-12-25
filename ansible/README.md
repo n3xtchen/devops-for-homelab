@@ -10,7 +10,12 @@ ansible/
 ├── requirements.yml            # 外部 Galaxy collection 依赖
 ├── inventory/
 │   ├── hosts.yml.example       # 主机清单模板（真实 hosts.yml 不进 Git）
-│   └── group_vars/all.yml      # 全局默认变量
+│   └── group_vars/
+│       ├── all.yml             # 全局 fail-safe 默认变量（全部 opt-in 关闭）
+│       ├── region_cn.yml       # 中国大陆区域配置（国内 APT 源、Asia/Shanghai）
+│       ├── region_global.yml   # 海外区域配置（官方源、UTC、禁用 CN 代理）
+│       ├── net_ipv6_only.yml   # IPv6-only 出口能力组（默认不启用 warp_proxy）
+│       └── prod_web.yml        # 生产 Web 用途组变量
 ├── playbooks/
 │   ├── bootstrap.yml           # 初始化入口
 │   └── init_ansible_user.yml   # 单独初始化 ansible 用户与 sudo 免密
@@ -60,6 +65,8 @@ ansible-playbook playbooks/init_ansible_user.yml \
    ```bash
    cp inventory/hosts.yml.example inventory/hosts.yml
    ```
+
+   每台主机必须且只能属于 `region_cn` 或 `region_global` 之一（`bootstrap.yml` 会在 `pre_tasks` 中强制断言）；IPv6-only 主机可额外加入 `net_ipv6_only` 组，该组默认不自动启用 `warp_proxy`，仅在需要 IPv4 出口时通过 `-e warp_proxy_enabled=true` 或主机变量显式开启。
 
 3. 预演（不修改远端）：
 

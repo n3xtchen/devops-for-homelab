@@ -14,7 +14,7 @@ base_system_packages:
   - lsb-release
   - netcat-openbsd
   - locales
-base_system_timezone: Asia/Shanghai
+base_system_timezone: UTC
 base_system_hostname: ""
 base_system_locale: en_US.UTF-8
 base_system_extra_locales:

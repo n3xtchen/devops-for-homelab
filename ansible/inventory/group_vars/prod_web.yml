@@ -1,9 +1,6 @@
 ---
-# Production web servers (overseas Ubuntu hosts).
-
-# Overseas host: keep official Ubuntu APT sources and do not enable CN proxy.
-apt_mirror_enabled: false
-proxy_cn_enabled: false
+# Production web servers (host purpose dimension).
+# Network region / IPv6 egress settings belong in region_* and net_ipv6_only.
 
 # Avoid automatic full dist-upgrade on production web hosts; opt in explicitly when needed.
 base_system_upgrade: false
