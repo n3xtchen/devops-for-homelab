@@ -1,10 +1,6 @@
 ---
-- name: Check if ssh.socket is enabled when changing SSH port
-  ansible.builtin.command: systemctl is-enabled ssh.socket
-  register: security_ssh_socket_enabled
-  changed_when: false
-  failed_when: false
-  check_mode: false
+- name: Gather service facts when changing SSH port
+  ansible.builtin.service_facts:
   listen: Reload SSH service
   when: security_ssh_port | int != 22
 
@@ -16,7 +12,7 @@
   listen: Reload SSH service
   when:
     - security_ssh_port | int != 22
-    - security_ssh_socket_enabled.rc | default(1) == 0
+    - ansible_facts.services['ssh.socket'].status | default('') == 'enabled'
 
 - name: Reload SSH service
   ansible.builtin.systemd:
@@ -24,7 +20,7 @@
     state: reloaded
   when:
     - "'ssh.service' in ansible_facts.services or 'sshd.service' in ansible_facts.services"
-    - security_ssh_port | int == 22 or (security_ssh_socket_enabled.rc | default(1) != 0)
+    - security_ssh_port | int == 22 or (ansible_facts.services['ssh.socket'].status | default('') != 'enabled')
 
 - name: Restart fail2ban
   ansible.builtin.systemd:

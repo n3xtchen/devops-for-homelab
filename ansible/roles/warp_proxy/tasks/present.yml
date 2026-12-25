@@ -115,6 +115,7 @@
 
 - name: Register free Cloudflare WARP account (idempotent)
   ansible.builtin.command: warp-cli --accept-tos registration new
+  changed_when: true
   when:
     - not ansible_check_mode
     - warp_proxy_registration_check.rc | default(1) != 0
@@ -146,6 +147,7 @@
 
 - name: Connect Cloudflare WARP in proxy mode
   ansible.builtin.command: warp-cli --accept-tos connect
+  changed_when: true
   when:
     - not ansible_check_mode
     - warp_proxy_daemon_ready.stdout | default('') is not search('(?i)Status update:.*Connected')
@@ -244,10 +246,22 @@
   when: warp_proxy_docker_bridge_enabled | bool
   block:
     - name: Validate Docker bridge proxy parameters
+      vars:
+        warp_proxy_rfc1918_ip_regex: >-
+          ^(10(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|172\.(1[6-9]|2[0-9]|3[0-1])
+          (\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|192\.168
+          (\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})\Z
+        warp_proxy_rfc1918_cidr_regex: >-
+          ^(10(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}/([8-9]|[1-2][0-9]|3[0-2])|
+          172\.(1[6-9]|2[0-9]|3[0-1])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}/
+          (1[2-9]|2[0-9]|3[0-2])|192\.168(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}/
+          (1[6-9]|2[0-9]|3[0-2]))\Z
       ansible.builtin.assert:
         that:
-          - warp_proxy_docker_bridge_ip is match('^(10(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|172\.(1[6-9]|2[0-9]|3[0-1])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}|192\.168(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2})\Z')
-          - (warp_proxy_docker_bridge_subnet | default('', true) | string | length == 0) or (warp_proxy_docker_bridge_subnet is match('^(10(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}/([8-9]|[1-2][0-9]|3[0-2])|172\.(1[6-9]|2[0-9]|3[0-1])(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}/(1[2-9]|2[0-9]|3[0-2])|192\.168(\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){2}/(1[6-9]|2[0-9]|3[0-2]))\Z'))
+          - warp_proxy_docker_bridge_ip is match(warp_proxy_rfc1918_ip_regex | replace(' ', ''))
+          - >-
+            (warp_proxy_docker_bridge_subnet | default('', true) | string | length == 0)
+            or (warp_proxy_docker_bridge_subnet is match(warp_proxy_rfc1918_cidr_regex | replace(' ', '')))
           - (warp_proxy_docker_proxy_port | int) >= 1
           - (warp_proxy_docker_proxy_port | int) <= 65535
           - warp_proxy_docker_proxy_unit is match('^[A-Za-z0-9_.-]+\Z')

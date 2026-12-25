@@ -1,0 +1,4 @@
+---
+- name: Refresh APT cache after mirror change
+  ansible.builtin.apt:
+    update_cache: true

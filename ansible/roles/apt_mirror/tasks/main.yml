@@ -11,7 +11,9 @@
 
 - name: Compute target APT mirror URI
   ansible.builtin.set_fact:
-    apt_mirror_uri: "{{ apt_mirror_scheme }}://{{ apt_mirror_host }}/{{ 'ubuntu-ports' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'ubuntu' }}/"
+    apt_mirror_uri: >-
+      {{ apt_mirror_scheme }}://{{ apt_mirror_host }}/{{
+      'ubuntu-ports' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else 'ubuntu' }}/
     apt_mirror_uri_regex: 'https?://(([a-z]{2}\.)?(archive|security)\.ubuntu\.com/ubuntu|ports\.ubuntu\.com/ubuntu-ports)/?'
 
 - name: Check candidate APT source files
@@ -32,6 +34,7 @@
   loop_control:
     label: "{{ item.stat.path }}"
   when: item.stat.exists
+  notify: Refresh APT cache after mirror change
   register: apt_mirror_replace_results
 
 - name: Check whether cloud-init config directory exists
@@ -54,7 +57,5 @@
     - apt_mirror_replace_results is changed
     - apt_mirror_cloud_init_dir.stat.exists | default(false)
 
-- name: Refresh APT cache after mirror change
-  ansible.builtin.apt:
-    update_cache: true
-  when: apt_mirror_replace_results is changed
+- name: Flush handlers to refresh APT cache immediately
+  ansible.builtin.meta: flush_handlers
