@@ -84,3 +84,73 @@
     - name: net.core.somaxconn
       value: "{{ system_tuning_somaxconn | string }}"
   when: system_tuning_enable_bbr | bool
+
+- name: Ensure systemd-logind drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/logind.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when:
+    - system_tuning_disable_sleep | bool
+    - system_tuning_ignore_lid_switch | bool
+
+- name: Configure systemd-logind to ignore lid switch events
+  ansible.builtin.copy:
+    dest: /etc/systemd/logind.conf.d/99-ignore-lid.conf
+    content: |
+      [Login]
+      HandleLidSwitch=ignore
+      HandleLidSwitchExternalPower=ignore
+      HandleLidSwitchDocked=ignore
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart systemd-logind
+  when:
+    - system_tuning_disable_sleep | bool
+    - system_tuning_ignore_lid_switch | bool
+
+- name: Mask systemd sleep and suspend targets
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    masked: true
+  loop: "{{ system_tuning_sleep_targets }}"
+  when: system_tuning_disable_sleep | bool
+
+- name: Check whether /etc/default/grub exists
+  ansible.builtin.stat:
+    path: /etc/default/grub
+  register: system_tuning_grub_stat
+  when: system_tuning_consoleblank_seconds | int > 0
+
+- name: Read /etc/default/grub for consoleblank check
+  ansible.builtin.slurp:
+    src: /etc/default/grub
+  register: system_tuning_grub_raw
+  when:
+    - system_tuning_consoleblank_seconds | int > 0
+    - system_tuning_grub_stat.stat.exists
+
+- name: Update existing consoleblank parameter in /etc/default/grub
+  ansible.builtin.replace:
+    path: /etc/default/grub
+    regexp: '^(GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\b)consoleblank=\d+([^"]*")$'
+    replace: '\1consoleblank={{ system_tuning_consoleblank_seconds | int }}\2'
+  notify: Update grub
+  when:
+    - system_tuning_consoleblank_seconds | int > 0
+    - system_tuning_grub_stat.stat.exists
+    - (system_tuning_grub_raw.content | b64decode) is regex('(?m)^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\bconsoleblank=\d+')
+
+- name: Append consoleblank parameter to /etc/default/grub
+  ansible.builtin.replace:
+    path: /etc/default/grub
+    regexp: '^(GRUB_CMDLINE_LINUX_DEFAULT="[^"]*)"$'
+    replace: '\1 consoleblank={{ system_tuning_consoleblank_seconds | int }}"'
+  notify: Update grub
+  when:
+    - system_tuning_consoleblank_seconds | int > 0
+    - system_tuning_grub_stat.stat.exists
+    - (system_tuning_grub_raw.content | b64decode) is not regex('(?m)^GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\bconsoleblank=\d+')

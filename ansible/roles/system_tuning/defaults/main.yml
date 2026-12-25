@@ -5,3 +5,11 @@ system_tuning_swap_path: /swapfile
 system_tuning_swappiness: 10
 system_tuning_enable_bbr: true
 system_tuning_somaxconn: 4096
+system_tuning_disable_sleep: false
+system_tuning_ignore_lid_switch: true
+system_tuning_sleep_targets:
+  - sleep.target
+  - suspend.target
+  - hibernate.target
+  - hybrid-sleep.target
+system_tuning_consoleblank_seconds: 0
